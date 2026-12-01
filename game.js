@@ -1,0 +1,1063 @@
+(function () {
+  'use strict';
+
+  const Solver = window.MinesweeperSolver;
+  const FX = window.MinesweeperFX;
+
+  const PRESETS = {
+    beginner:     { rows: 9,  cols: 9,  mines: 10, label: '初级' },
+    intermediate: { rows: 16, cols: 16, mines: 40, label: '中级' },
+    expert:       { rows: 16, cols: 30, mines: 99, label: '高级' }
+  };
+
+  const RULE_LABELS = {
+    trivial: '基础推理',
+    subset: '差集推理',
+    tank: '组合推理',
+    'global-tank': '剩余雷数联立推理',
+    global: '全局雷数推理',
+    fallback: '近似无猜'
+  };
+
+  const STORAGE_KEYS = {
+    theme: 'ng_ms_theme',
+    stats: 'ng_ms_stats',
+    muted: 'ng_ms_muted'
+  };
+
+  // DOM Elements
+  const boardEl = document.getElementById('board');
+  const minesLeftEl = document.getElementById('mines-left');
+  const timerEl = document.getElementById('timer-display');
+  const faceBtn = document.getElementById('btn-reset');
+  const faceEmoji = document.getElementById('face-emoji');
+  const verifyStatusEl = document.getElementById('verify-status');
+  const generatingOverlay = document.getElementById('generating-overlay');
+
+  const progressFillEl = document.getElementById('progress-fill');
+  const progressTextEl = document.getElementById('progress-text');
+  const bbbvBadgeEl = document.getElementById('bbbv-badge');
+  const seedPillEl = document.getElementById('seed-pill');
+
+  const hintBanner = document.getElementById('hint-banner');
+  const hintText = document.getElementById('hint-text');
+  const btnApplyHint = document.getElementById('btn-apply-hint');
+  const hintClose = document.getElementById('hint-close');
+
+  const diffTabs = document.querySelectorAll('.diff-tab');
+  const customPanel = document.getElementById('custom-panel');
+  const customRowsInput = document.getElementById('custom-rows');
+  const customColsInput = document.getElementById('custom-cols');
+  const customMinesInput = document.getElementById('custom-mines');
+  const customDensityEl = document.getElementById('custom-density');
+  const customApplyBtn = document.getElementById('btn-custom-apply');
+
+  const btnHint = document.getElementById('btn-hint');
+  const btnFlagMode = document.getElementById('btn-flag-mode');
+  const btnReplay = document.getElementById('btn-replay');
+  const btnTheme = document.getElementById('btn-theme');
+  const themeLabel = document.getElementById('theme-label');
+  const themeMenu = document.getElementById('theme-menu');
+  const themeOptions = document.querySelectorAll('.theme-option');
+  const btnSound = document.getElementById('btn-sound');
+  const soundIcon = document.getElementById('sound-icon');
+  const btnStats = document.getElementById('btn-stats');
+  const btnSeed = document.getElementById('btn-seed');
+
+  const THEME_META = {
+    light:   '晴空浅色',
+    dark:    '深邃暗夜',
+    classic: '经典复古',
+    forest:  '森林抹茶',
+    cyber:   '赛博霓虹',
+    sepia:   '暖阳纸感'
+  };
+
+  const statsModal = document.getElementById('stats-modal');
+  const statsBody = document.getElementById('stats-body');
+  const statsClose = document.getElementById('stats-close');
+  const statsOk = document.getElementById('stats-ok');
+  const btnResetStats = document.getElementById('btn-reset-stats');
+
+  const seedModal = document.getElementById('seed-modal');
+  const seedInput = document.getElementById('seed-input');
+  const seedCurrentInfo = document.getElementById('seed-current-info');
+  const seedClose = document.getElementById('seed-close');
+  const btnSeedRandom = document.getElementById('btn-seed-random');
+  const btnSeedClear = document.getElementById('btn-seed-clear');
+  const btnSeedApply = document.getElementById('btn-seed-apply');
+
+  // Game State
+  let currentDiff = 'beginner';
+  let rows = 9;
+  let cols = 9;
+  let totalMines = 10;
+  let neighbors = [];
+
+  let mines = null;        // Uint8Array
+  let nums = null;         // Int8Array
+  let state = null;        // Uint8Array: 0=closed, 1=revealed, 2=flagged
+  let cellEls = [];
+
+  let status = 'idle';     // 'idle' | 'generating' | 'playing' | 'won' | 'lost'
+  let revealedCount = 0;
+  let flaggedCount = 0;
+  let clickCount = 0;
+  let flagMode = false;
+  let hoveredIdx = -1;
+  let pressedCells = [];
+  let hintCells = [];
+  let focusedNumberIdx = -1;
+  let focusedUnknownCells = [];
+  let pendingHintAction = null; // { type: 'safe'|'mine'|'unflag', idx: number }
+  let lastGenInfo = null;
+  let customFixedSeed = '';
+  let firstClickIdx = -1;
+  let usedHintInGame = false;
+  let chordPrimed = false;
+
+  // Touch long-press state
+  let touchTimer = null;
+  let touchHandledLongPress = false;
+
+  let timerId = null;
+  let startTimeMs = 0;
+  let elapsedSec = 0;
+
+  // --- Theme & Sound ---
+  function initTheme() {
+    const saved = localStorage.getItem(STORAGE_KEYS.theme);
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const initial = (saved && THEME_META[saved]) ? saved : (prefersDark ? 'dark' : 'light');
+    applyTheme(initial);
+  }
+
+  function applyTheme(theme) {
+    const valid = THEME_META[theme] ? theme : 'light';
+    document.documentElement.setAttribute('data-theme', valid);
+    if (themeLabel) themeLabel.textContent = THEME_META[valid];
+    themeOptions.forEach((opt) => {
+      opt.classList.toggle('active', opt.dataset.theme === valid);
+    });
+    localStorage.setItem(STORAGE_KEYS.theme, valid);
+  }
+
+  function closeThemeMenu() {
+    themeMenu.classList.add('hidden');
+    btnTheme.setAttribute('aria-expanded', 'false');
+  }
+
+  function initSound() {
+    const muted = localStorage.getItem(STORAGE_KEYS.muted) === '1';
+    applySound(muted);
+  }
+
+  function applySound(muted) {
+    if (FX) FX.setMuted(muted);
+    soundIcon.textContent = muted ? '🔇' : '🔊';
+    localStorage.setItem(STORAGE_KEYS.muted, muted ? '1' : '0');
+  }
+
+  // --- Stats ---
+  function loadStats() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.stats);
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {
+      beginner:     { played: 0, won: 0, best: null, best3bvs: null },
+      intermediate: { played: 0, won: 0, best: null, best3bvs: null },
+      expert:       { played: 0, won: 0, best: null, best3bvs: null }
+    };
+  }
+
+  function saveStats(stats) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.stats, JSON.stringify(stats));
+    } catch (_) {}
+  }
+
+  function recordGameResult(won, bbbvPerSec) {
+    if (!PRESETS[currentDiff]) return;
+    const stats = loadStats();
+    const entry = stats[currentDiff] || { played: 0, won: 0, best: null, best3bvs: null };
+    entry.played++;
+    if (won) {
+      entry.won++;
+      if (!usedHintInGame) {
+        if (entry.best === null || elapsedSec < entry.best) {
+          entry.best = elapsedSec;
+        }
+        if (bbbvPerSec > 0 && (entry.best3bvs === null || bbbvPerSec > entry.best3bvs)) {
+          entry.best3bvs = Math.round(bbbvPerSec * 100) / 100;
+        }
+      }
+    }
+    stats[currentDiff] = entry;
+    saveStats(stats);
+  }
+
+  function renderStatsModal() {
+    const stats = loadStats();
+    statsBody.innerHTML = '';
+    for (const key of ['beginner', 'intermediate', 'expert']) {
+      const entry = stats[key] || { played: 0, won: 0, best: null, best3bvs: null };
+      const rate = entry.played > 0 ? Math.round((entry.won / entry.played) * 100) + '%' : '-';
+      const best = entry.best !== null ? entry.best + 's' : '-';
+      const b3 = entry.best3bvs != null ? entry.best3bvs.toFixed(2) : '-';
+      const row = document.createElement('div');
+      row.className = 'stat-row';
+      row.innerHTML = `
+        <div class="stat-row-title">${PRESETS[key].label}</div>
+        <div class="stat-metric"><strong>${entry.won}/${entry.played}</strong><span>胜/总</span></div>
+        <div class="stat-metric"><strong>${rate}</strong><span>胜率</span></div>
+        <div class="stat-metric"><strong>${best}</strong><span>最快</span></div>
+        <div class="stat-metric"><strong>${b3}</strong><span>最高3BV/s</span></div>
+      `;
+      statsBody.appendChild(row);
+    }
+  }
+
+  // --- Helpers ---
+  function pad3(n) {
+    if (n < 0) return '-' + String(Math.min(99, Math.abs(n))).padStart(2, '0');
+    return String(Math.min(999, n)).padStart(3, '0');
+  }
+
+  function updateHUD() {
+    minesLeftEl.textContent = pad3(totalMines - flaggedCount);
+    timerEl.textContent = pad3(elapsedSec);
+    const targetSafe = Math.max(1, rows * cols - totalMines);
+    const pct = Math.round((revealedCount / targetSafe) * 100);
+    progressFillEl.style.width = pct + '%';
+    progressTextEl.textContent = `进度 ${pct}%`;
+  }
+
+  function startTimer() {
+    stopTimer();
+    elapsedSec = 0;
+    startTimeMs = performance.now();
+    updateHUD();
+    timerId = setInterval(() => {
+      elapsedSec++;
+      timerEl.textContent = pad3(elapsedSec);
+    }, 1000);
+  }
+
+  function stopTimer() {
+    if (timerId !== null) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+  }
+
+  function showBanner(msg, type = 'info', action = null) {
+    hintText.textContent = msg;
+    hintBanner.className = 'hint-banner' + (type !== 'info' ? ' ' + type : '');
+    pendingHintAction = action;
+    btnApplyHint.classList.toggle('hidden', !action);
+  }
+
+  function hideBanner() {
+    hintBanner.classList.add('hidden');
+    pendingHintAction = null;
+    btnApplyHint.classList.add('hidden');
+  }
+
+  function clearHints() {
+    for (let i = 0; i < hintCells.length; i++) {
+      cellEls[hintCells[i]].classList.remove('hint-safe', 'hint-mine', 'hint-source');
+    }
+    hintCells = [];
+    pendingHintAction = null;
+    btnApplyHint.classList.add('hidden');
+  }
+
+  function clearNumberFocus() {
+    if (focusedNumberIdx >= 0 && cellEls[focusedNumberIdx]) {
+      cellEls[focusedNumberIdx].classList.remove('focus-number');
+    }
+    for (let i = 0; i < focusedUnknownCells.length; i++) {
+      if (cellEls[focusedUnknownCells[i]]) {
+        cellEls[focusedUnknownCells[i]].classList.remove('focus-unknown');
+      }
+    }
+    focusedNumberIdx = -1;
+    focusedUnknownCells = [];
+  }
+
+  function focusNumberScope(idx, allowToggleOff = true) {
+    if (status !== 'playing' || state[idx] !== 1 || nums[idx] <= 0) {
+      clearNumberFocus();
+      return;
+    }
+    if (allowToggleOff && focusedNumberIdx === idx) {
+      clearNumberFocus();
+      return;
+    }
+
+    clearNumberFocus();
+    const nb = neighbors[idx];
+    const unknowns = [];
+    for (let j = 0; j < nb.length; j++) {
+      if (state[nb[j]] === 0) unknowns.push(nb[j]);
+    }
+    if (unknowns.length === 0) return;
+
+    focusedNumberIdx = idx;
+    focusedUnknownCells = unknowns;
+    cellEls[idx].classList.add('focus-number');
+    for (let j = 0; j < unknowns.length; j++) {
+      cellEls[unknowns[j]].classList.add('focus-unknown');
+    }
+  }
+
+  function refreshNumberFocus() {
+    if (focusedNumberIdx < 0) return;
+    const idx = focusedNumberIdx;
+    focusNumberScope(idx, false);
+  }
+
+  function clearPressed() {
+    for (let i = 0; i < pressedCells.length; i++) {
+      cellEls[pressedCells[i]].classList.remove('pressed');
+    }
+    pressedCells = [];
+    if (status === 'playing' || status === 'idle') {
+      faceEmoji.textContent = '🙂';
+    }
+  }
+
+  function computeCellSize() {
+    const maxW = Math.min(window.innerWidth - 52, 1040);
+    let size = 34;
+    if (cols >= 24) size = 28;
+    else if (cols >= 16) size = 30;
+    const fit = Math.floor((maxW - 16 - (cols - 1) * 2) / cols);
+    size = Math.max(22, Math.min(size, fit));
+    document.documentElement.style.setProperty('--cell-size', size + 'px');
+  }
+
+  // --- Game Setup ---
+  function initGame(diffKey, customCfg) {
+    stopTimer();
+    currentDiff = diffKey;
+    if (diffKey === 'custom' && customCfg) {
+      rows = customCfg.rows;
+      cols = customCfg.cols;
+      totalMines = customCfg.mines;
+    } else if (PRESETS[diffKey]) {
+      rows = PRESETS[diffKey].rows;
+      cols = PRESETS[diffKey].cols;
+      totalMines = PRESETS[diffKey].mines;
+    }
+
+    neighbors = Solver.buildNeighbors(rows, cols);
+    mines = null;
+    nums = null;
+    state = new Uint8Array(rows * cols);
+    status = 'idle';
+    revealedCount = 0;
+    flaggedCount = 0;
+    clickCount = 0;
+    elapsedSec = 0;
+    firstClickIdx = -1;
+    lastGenInfo = null;
+    usedHintInGame = false;
+    btnReplay.disabled = true;
+
+    bbbvBadgeEl.classList.add('hidden');
+    if (customFixedSeed) {
+      seedPillEl.textContent = `固定种子 ${customFixedSeed}`;
+      seedPillEl.classList.remove('hidden');
+    } else {
+      seedPillEl.classList.add('hidden');
+    }
+
+    faceEmoji.textContent = '🙂';
+    verifyStatusEl.textContent = customFixedSeed
+      ? `✓ 无猜模式已就绪 · 已锁定种子 ${customFixedSeed}，点击任意格开局`
+      : '✓ 无猜模式已就绪 · 点击任意格子安全开局';
+    verifyStatusEl.className = 'verify-status';
+    hideBanner();
+    clearNumberFocus();
+    computeCellSize();
+    buildBoardDOM();
+    updateHUD();
+  }
+
+  function replayCurrentBoard() {
+    if (!mines || firstClickIdx < 0) return;
+    stopTimer();
+    state = new Uint8Array(rows * cols);
+    status = 'playing';
+    revealedCount = 0;
+    flaggedCount = 0;
+    clickCount = 1;
+    elapsedSec = 0;
+    usedHintInGame = false;
+    faceEmoji.textContent = '🙂';
+    hideBanner();
+    clearHints();
+    clearNumberFocus();
+
+    for (let i = 0; i < cellEls.length; i++) {
+      cellEls[i].className = 'cell closed';
+      cellEls[i].textContent = '';
+    }
+    revealCell(firstClickIdx, false);
+    startTimer();
+    updateHUD();
+  }
+
+  function buildBoardDOM() {
+    boardEl.innerHTML = '';
+    boardEl.style.gridTemplateColumns = `repeat(${cols}, var(--cell-size))`;
+    cellEls = new Array(rows * cols);
+
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < rows * cols; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell closed';
+      cell.dataset.idx = i;
+      cell.setAttribute('role', 'gridcell');
+      cellEls[i] = cell;
+      frag.appendChild(cell);
+    }
+    boardEl.appendChild(frag);
+  }
+
+  // --- First Click & No-Guess Board Generation ---
+  function handleFirstClick(idx) {
+    if (status !== 'idle') return;
+    status = 'generating';
+    firstClickIdx = idx;
+    clickCount = 1;
+    const startR = Math.floor(idx / cols);
+    const startC = idx % cols;
+
+    const showOverlay = rows * cols >= 256;
+    if (showOverlay) generatingOverlay.classList.remove('hidden');
+
+    setTimeout(() => {
+      const gen = Solver.generateNoGuessBoard(rows, cols, totalMines, startR, startC, {
+        seed: customFixedSeed || undefined,
+        maxAttempts: rows * cols >= 400 ? 600 : 350,
+        maxRepairsPerAttempt: 24
+      });
+
+      if (showOverlay) generatingOverlay.classList.add('hidden');
+
+      mines = gen.mines;
+      nums = gen.nums;
+      lastGenInfo = gen;
+      status = 'playing';
+      btnReplay.disabled = false;
+
+      bbbvBadgeEl.textContent = `3BV ${gen.bbbv}`;
+      bbbvBadgeEl.classList.remove('hidden');
+      seedPillEl.textContent = `种子 ${gen.seed}`;
+      seedPillEl.classList.remove('hidden');
+
+      if (gen.guaranteed) {
+        const ruleName = RULE_LABELS[gen.maxRule] || gen.maxRule;
+        verifyStatusEl.textContent =
+          `✓ 已通过 100% 无猜逻辑验证 · 耗时 ${gen.timeMs} ms (${gen.attempts} 次校验) · 最高推理: ${ruleName}`;
+        verifyStatusEl.className = 'verify-status';
+      } else {
+        verifyStatusEl.textContent =
+          `⚠ 当前自定义密度极高，已选用最优可解棋盘 (${gen.timeMs} ms)`;
+        verifyStatusEl.className = 'verify-status warn';
+      }
+
+      revealCell(idx, true);
+      startTimer();
+      updateHUD();
+    }, showOverlay ? 20 : 0);
+  }
+
+  // --- Core Gameplay Actions ---
+  function revealCell(idx, playAudio = true) {
+    if (status !== 'playing') return;
+    if (state[idx] !== 0) return;
+
+    clearHints();
+
+    if (mines[idx]) {
+      triggerLoss(idx);
+      return;
+    }
+
+    let openedThisMove = 0;
+    const queue = [idx];
+    while (queue.length > 0) {
+      const cur = queue.pop();
+      if (state[cur] !== 0) continue;
+      state[cur] = 1;
+      revealedCount++;
+      openedThisMove++;
+
+      const val = nums[cur];
+      const el = cellEls[cur];
+      el.className = 'cell revealed just-revealed' + (val > 0 ? ` has-number n${val}` : '');
+      el.textContent = val > 0 ? String(val) : '';
+
+      if (val === 0) {
+        const nb = neighbors[cur];
+        for (let j = 0; j < nb.length; j++) {
+          if (state[nb[j]] === 0) queue.push(nb[j]);
+        }
+      }
+    }
+
+    updateHUD();
+    refreshNumberFocus();
+    const won = checkWin();
+    if (!won && playAudio && FX) {
+      if (openedThisMove >= 6) FX.playCascade();
+      else FX.playReveal();
+    }
+  }
+
+  function toggleFlag(idx) {
+    if (status !== 'playing') return;
+    if (state[idx] === 1) return;
+
+    clearHints();
+    const el = cellEls[idx];
+    if (state[idx] === 0) {
+      state[idx] = 2;
+      flaggedCount++;
+      el.classList.add('flagged');
+      el.textContent = '🚩';
+      if (FX) FX.playFlag();
+    } else if (state[idx] === 2) {
+      state[idx] = 0;
+      flaggedCount--;
+      el.classList.remove('flagged');
+      el.textContent = '';
+      if (FX) FX.playUnflag();
+    }
+    updateHUD();
+    refreshNumberFocus();
+  }
+
+  function chordCell(idx) {
+    if (status !== 'playing') return false;
+    if (state[idx] !== 1) return false;
+    const val = nums[idx];
+    if (val <= 0) return false;
+
+    const nb = neighbors[idx];
+    let adjFlags = 0;
+    const closedNb = [];
+    for (let j = 0; j < nb.length; j++) {
+      const ni = nb[j];
+      if (state[ni] === 2) adjFlags++;
+      else if (state[ni] === 0) closedNb.push(ni);
+    }
+
+    if (adjFlags !== val || closedNb.length === 0) return false;
+
+    clearNumberFocus();
+    clickCount++;
+    const beforeRev = revealedCount;
+    for (let j = 0; j < closedNb.length; j++) {
+      if (status !== 'playing') break;
+      revealCell(closedNb[j], false);
+    }
+    if (status === 'playing' && FX) {
+      const delta = revealedCount - beforeRev;
+      if (delta >= 6) FX.playCascade();
+      else if (delta > 0) FX.playReveal();
+    }
+    return true;
+  }
+
+  function checkWin() {
+    const targetSafe = rows * cols - totalMines;
+    if (revealedCount === targetSafe) {
+      status = 'won';
+      stopTimer();
+      faceEmoji.textContent = '😎';
+      clearHints();
+      clearNumberFocus();
+
+      for (let i = 0; i < mines.length; i++) {
+        if (mines[i] && state[i] !== 2) {
+          state[i] = 2;
+          flaggedCount++;
+          cellEls[i].classList.add('flagged');
+          cellEls[i].textContent = '🚩';
+        }
+      }
+      updateHUD();
+
+      const preciseSec = Math.max(0.1, (performance.now() - startTimeMs) / 1000);
+      const bbbv = lastGenInfo ? lastGenInfo.bbbv : 0;
+      const bbbvPerSec = bbbv > 0 ? (bbbv / preciseSec) : 0;
+      const efficiency = clickCount > 0 && bbbv > 0 ? Math.min(100, Math.round((bbbv / clickCount) * 100)) : 100;
+
+      recordGameResult(true, bbbvPerSec);
+      if (FX) {
+        FX.playWin();
+        FX.launchConfetti();
+      }
+
+      const hintNote = usedHintInGame ? '（使用过提示）' : '（纯独立推理）';
+      showBanner(
+        `🎉 恭喜通关！用时 ${preciseSec.toFixed(1)}s · 3BV ${bbbv} · 速度 ${bbbvPerSec.toFixed(2)} 3BV/s · 效率 ${efficiency}% ${hintNote}`,
+        'win'
+      );
+      return true;
+    }
+    return false;
+  }
+
+  function triggerLoss(explodedIdx) {
+    status = 'lost';
+    stopTimer();
+    faceEmoji.textContent = '😵';
+    clearHints();
+    clearNumberFocus();
+
+    for (let i = 0; i < mines.length; i++) {
+      const el = cellEls[i];
+      if (i === explodedIdx) {
+        el.className = 'cell mine-exploded';
+        el.textContent = '💥';
+      } else if (mines[i] && state[i] !== 2) {
+        el.className = 'cell mine-revealed';
+        el.textContent = '💣';
+      } else if (!mines[i] && state[i] === 2) {
+        el.className = 'cell wrong-flag';
+        el.textContent = '🚩';
+      }
+    }
+
+    if (FX) FX.playLose();
+    recordGameResult(false, 0);
+    showBanner('💥 踩到雷了！本局棋盘支持 100% 逻辑推理，可点击「重玩本局」或笑脸重开。', 'lose');
+  }
+
+  // --- Logical Hint with Visual Clue Attribution ---
+  function requestHint() {
+    if (status === 'idle') {
+      showBanner('💡 点击棋盘上的任意格子即可安全开局（保证首击翻开一片安全区）。', 'info');
+      return;
+    }
+    if (status !== 'playing') return;
+
+    clearHints();
+
+    // Check for misplaced flags first
+    const wrongFlags = [];
+    for (let i = 0; i < state.length; i++) {
+      if (state[i] === 2 && !mines[i]) wrongFlags.push(i);
+    }
+    if (wrongFlags.length > 0) {
+      usedHintInGame = true;
+      const badIdx = wrongFlags[0];
+      cellEls[badIdx].classList.add('hint-mine');
+      hintCells.push(badIdx);
+      if (FX) FX.playHint();
+      showBanner(
+        `⚠️ 发现 ${wrongFlags.length} 处标错的旗子！已高亮其中一格，请先取消误标。`,
+        'warn',
+        { type: 'unflag', idx: badIdx }
+      );
+      return;
+    }
+
+    const visibleNums = new Int8Array(rows * cols).fill(-1);
+    for (let i = 0; i < state.length; i++) {
+      if (state[i] === 1) visibleNums[i] = nums[i];
+    }
+
+    const ded = Solver.findDeduction(rows, cols, totalMines, visibleNums, state, neighbors, 24);
+    if (!ded) {
+      showBanner('🤔 当前未找到直接提示，请检查是否有遗漏的数字约束。', 'warn');
+      return;
+    }
+
+    usedHintInGame = true;
+    if (FX) FX.playHint();
+
+    // Highlight clue source cells in blue
+    if (ded.sources && ded.sources.length > 0) {
+      for (let i = 0; i < ded.sources.length; i++) {
+        const sIdx = ded.sources[i];
+        cellEls[sIdx].classList.add('hint-source');
+        hintCells.push(sIdx);
+      }
+    }
+
+    if (ded.safe.length > 0) {
+      const target = ded.safe[0];
+      cellEls[target].classList.add('hint-safe');
+      hintCells.push(target);
+      const r = Math.floor(target / cols) + 1;
+      const c = (target % cols) + 1;
+      showBanner(
+        `💡 绿色格 (${r}行,${c}列) 100% 安全！依据：${ded.reason}`,
+        'info',
+        { type: 'safe', idx: target }
+      );
+    } else if (ded.mines.length > 0) {
+      const target = ded.mines[0];
+      cellEls[target].classList.add('hint-mine');
+      hintCells.push(target);
+      const r = Math.floor(target / cols) + 1;
+      const c = (target % cols) + 1;
+      showBanner(
+        `💡 橙色格 (${r}行,${c}列) 100% 是雷！依据：${ded.reason}`,
+        'warn',
+        { type: 'mine', idx: target }
+      );
+    }
+  }
+
+  function applyPendingHint() {
+    if (!pendingHintAction || status !== 'playing') return;
+    const { type, idx } = pendingHintAction;
+    clearHints();
+    hideBanner();
+    if (type === 'safe') {
+      clickCount++;
+      revealCell(idx, true);
+    } else if (type === 'mine' && state[idx] === 0) {
+      clickCount++;
+      toggleFlag(idx);
+    } else if (type === 'unflag' && state[idx] === 2) {
+      clickCount++;
+      toggleFlag(idx);
+    }
+  }
+
+  // --- Mouse & Touch Events on Board ---
+  boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  function previewChord(idx) {
+    faceEmoji.textContent = '😮';
+    const nb = neighbors[idx];
+    for (let j = 0; j < nb.length; j++) {
+      if (state[nb[j]] === 0) {
+        cellEls[nb[j]].classList.add('pressed');
+        pressedCells.push(nb[j]);
+      }
+    }
+  }
+
+  boardEl.addEventListener('mousedown', (e) => {
+    const cell = e.target.closest('.cell');
+    if (!cell) return;
+    if (status !== 'idle' && status !== 'playing') return;
+
+    const idx = Number(cell.dataset.idx);
+    clearPressed();
+
+    // Classic left+right simultaneous chord
+    if (e.buttons === 3) {
+      chordPrimed = true;
+      if (state[idx] === 1 && nums[idx] > 0) previewChord(idx);
+      return;
+    }
+
+    if (e.button === 0) {
+      if (state[idx] === 0 && !flagMode) {
+        faceEmoji.textContent = '😮';
+        cell.classList.add('pressed');
+        pressedCells.push(idx);
+      } else if (state[idx] === 1 && nums[idx] > 0) {
+        previewChord(idx);
+      }
+    } else if (e.button === 1 && state[idx] === 1 && nums[idx] > 0) {
+      e.preventDefault();
+      previewChord(idx);
+    } else if (e.button === 2) {
+      if (status === 'playing') {
+        clickCount++;
+        toggleFlag(idx);
+      }
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    clearPressed();
+  });
+
+  boardEl.addEventListener('mouseup', (e) => {
+    const cell = e.target.closest('.cell');
+    clearPressed();
+    if (!cell) return;
+    if (status !== 'idle' && status !== 'playing') return;
+
+    const idx = Number(cell.dataset.idx);
+
+    if (chordPrimed) {
+      chordPrimed = false;
+      if (status === 'playing' && state[idx] === 1) chordCell(idx);
+      return;
+    }
+
+    if (e.button === 0) {
+      if (status === 'idle') {
+        handleFirstClick(idx);
+        return;
+      }
+      if (state[idx] === 1) {
+        if (nums[idx] > 0) {
+          const chorded = chordCell(idx);
+          if (!chorded) {
+            focusNumberScope(idx, true);
+          }
+        } else {
+          clearNumberFocus();
+        }
+      } else if (flagMode) {
+        clickCount++;
+        toggleFlag(idx);
+      } else {
+        clickCount++;
+        revealCell(idx, true);
+      }
+    } else if (e.button === 1) {
+      if (status === 'playing' && state[idx] === 1) {
+        const chorded = chordCell(idx);
+        if (!chorded) focusNumberScope(idx, true);
+      }
+    }
+  });
+
+  // Mobile long-press to flag
+  boardEl.addEventListener('touchstart', (e) => {
+    const cell = e.target.closest('.cell');
+    if (!cell || status !== 'playing') return;
+    const idx = Number(cell.dataset.idx);
+    touchHandledLongPress = false;
+    touchTimer = setTimeout(() => {
+      touchHandledLongPress = true;
+      if (state[idx] !== 1) {
+        clickCount++;
+        toggleFlag(idx);
+        if (navigator.vibrate) navigator.vibrate(25);
+      }
+    }, 380);
+  }, { passive: true });
+
+  boardEl.addEventListener('touchmove', () => {
+    if (touchTimer) { clearTimeout(touchTimer); touchTimer = null; }
+  }, { passive: true });
+
+  boardEl.addEventListener('touchend', (e) => {
+    if (touchTimer) { clearTimeout(touchTimer); touchTimer = null; }
+    if (touchHandledLongPress) {
+      e.preventDefault();
+      touchHandledLongPress = false;
+    }
+  });
+
+  boardEl.addEventListener('mousemove', (e) => {
+    const cell = e.target.closest('.cell');
+    hoveredIdx = cell ? Number(cell.dataset.idx) : -1;
+  });
+
+  boardEl.addEventListener('mouseleave', () => {
+    hoveredIdx = -1;
+    clearPressed();
+  });
+
+  // --- Keyboard Shortcuts ---
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (!statsModal.classList.contains('hidden')) {
+      if (e.key === 'Escape') statsModal.classList.add('hidden');
+      return;
+    }
+    if (!seedModal.classList.contains('hidden')) {
+      if (e.key === 'Escape') seedModal.classList.add('hidden');
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      closeThemeMenu();
+      clearNumberFocus();
+      return;
+    }
+
+    if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
+    } else if (e.key === 'h' || e.key === 'H') {
+      e.preventDefault();
+      requestHint();
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      toggleFlagMode();
+    } else if (e.code === 'Space' && hoveredIdx >= 0 && status === 'playing') {
+      e.preventDefault();
+      if (state[hoveredIdx] === 1) {
+        chordCell(hoveredIdx);
+      } else {
+        clickCount++;
+        toggleFlag(hoveredIdx);
+      }
+    }
+  });
+
+  // --- Controls Wiring ---
+  function toggleFlagMode() {
+    flagMode = !flagMode;
+    btnFlagMode.textContent = flagMode ? '🚩 插旗模式: 开' : '🚩 插旗模式: 关';
+    btnFlagMode.setAttribute('aria-pressed', String(flagMode));
+    btnFlagMode.classList.toggle('active-mode', flagMode);
+  }
+
+  diffTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const diff = tab.dataset.diff;
+      diffTabs.forEach((t) => {
+        t.classList.toggle('active', t === tab);
+        t.setAttribute('aria-selected', String(t === tab));
+      });
+      if (diff === 'custom') {
+        customPanel.classList.remove('hidden');
+        updateCustomDensity();
+      } else {
+        customPanel.classList.add('hidden');
+        initGame(diff);
+      }
+    });
+  });
+
+  function updateCustomDensity() {
+    const r = Math.max(6, Math.min(24, parseInt(customRowsInput.value, 10) || 12));
+    const c = Math.max(6, Math.min(36, parseInt(customColsInput.value, 10) || 16));
+    const maxRecommended = Math.max(1, Math.floor(r * c * 0.25));
+    const maxHard = Math.max(1, r * c - 9);
+    customMinesInput.max = String(maxHard);
+    let m = parseInt(customMinesInput.value, 10) || 1;
+    if (m > maxHard) m = maxHard;
+    const density = ((m / (r * c)) * 100).toFixed(1);
+    customDensityEl.textContent = `密度: ${density}%`;
+    customDensityEl.classList.toggle('warn', m > maxRecommended);
+  }
+
+  customRowsInput.addEventListener('input', updateCustomDensity);
+  customColsInput.addEventListener('input', updateCustomDensity);
+  customMinesInput.addEventListener('input', updateCustomDensity);
+
+  customApplyBtn.addEventListener('click', () => {
+    const r = Math.max(6, Math.min(24, parseInt(customRowsInput.value, 10) || 12));
+    const c = Math.max(6, Math.min(36, parseInt(customColsInput.value, 10) || 16));
+    const maxHard = Math.max(1, r * c - 9);
+    const m = Math.max(1, Math.min(maxHard, parseInt(customMinesInput.value, 10) || 10));
+    customRowsInput.value = String(r);
+    customColsInput.value = String(c);
+    customMinesInput.value = String(m);
+    updateCustomDensity();
+    initGame('custom', { rows: r, cols: c, mines: m });
+  });
+
+  faceBtn.addEventListener('click', () => {
+    initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
+  });
+
+  btnHint.addEventListener('click', requestHint);
+  btnApplyHint.addEventListener('click', applyPendingHint);
+  btnFlagMode.addEventListener('click', toggleFlagMode);
+  btnReplay.addEventListener('click', replayCurrentBoard);
+  hintClose.addEventListener('click', () => { clearHints(); hideBanner(); });
+
+  btnTheme.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = themeMenu.classList.toggle('hidden');
+    btnTheme.setAttribute('aria-expanded', String(!isHidden));
+  });
+
+  themeOptions.forEach((opt) => {
+    opt.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyTheme(opt.dataset.theme);
+      closeThemeMenu();
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!themeMenu.classList.contains('hidden') && !e.target.closest('.theme-picker-wrap')) {
+      closeThemeMenu();
+    }
+  });
+
+  btnSound.addEventListener('click', () => {
+    const muted = FX ? !FX.isMuted() : true;
+    applySound(muted);
+    if (!muted && FX) FX.playReveal();
+  });
+
+  // Seed pill copy
+  seedPillEl.addEventListener('click', () => {
+    const code = (lastGenInfo && lastGenInfo.seed) || customFixedSeed;
+    if (!code) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = seedPillEl.textContent;
+        seedPillEl.textContent = '✓ 已复制';
+        setTimeout(() => { seedPillEl.textContent = orig; }, 1200);
+      }).catch(() => {});
+    }
+  });
+
+  // Seed modal
+  function openSeedModal() {
+    seedInput.value = customFixedSeed || (lastGenInfo ? lastGenInfo.seed : '');
+    seedCurrentInfo.textContent = lastGenInfo
+      ? `当前棋盘种子：${lastGenInfo.seed}（3BV: ${lastGenInfo.bbbv}）`
+      : '尚未开局，可输入种子码锁定下一局棋盘。';
+    seedModal.classList.remove('hidden');
+    seedInput.focus();
+  }
+
+  btnSeed.addEventListener('click', openSeedModal);
+  seedClose.addEventListener('click', () => seedModal.classList.add('hidden'));
+  seedModal.addEventListener('click', (e) => {
+    if (e.target === seedModal) seedModal.classList.add('hidden');
+  });
+  btnSeedRandom.addEventListener('click', () => {
+    seedInput.value = Solver.randomSeedCode(6);
+  });
+  btnSeedClear.addEventListener('click', () => {
+    customFixedSeed = '';
+    seedInput.value = '';
+    seedModal.classList.add('hidden');
+    initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
+  });
+  btnSeedApply.addEventListener('click', () => {
+    const val = seedInput.value.trim().toUpperCase();
+    customFixedSeed = val;
+    seedModal.classList.add('hidden');
+    initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
+  });
+
+  // Stats modal
+  btnStats.addEventListener('click', () => {
+    renderStatsModal();
+    statsModal.classList.remove('hidden');
+  });
+  statsClose.addEventListener('click', () => statsModal.classList.add('hidden'));
+  statsOk.addEventListener('click', () => statsModal.classList.add('hidden'));
+  statsModal.addEventListener('click', (e) => {
+    if (e.target === statsModal) statsModal.classList.add('hidden');
+  });
+  btnResetStats.addEventListener('click', () => {
+    localStorage.removeItem(STORAGE_KEYS.stats);
+    renderStatsModal();
+  });
+
+  window.addEventListener('resize', computeCellSize);
+
+  // Boot
+  initTheme();
+  initSound();
+  initGame('beginner');
+})();

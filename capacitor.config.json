@@ -1,0 +1,9 @@
+{
+  "appId": "com.noguess.minesweeper",
+  "appName": "扫雷无猜版",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0f172a"
+  }
+}

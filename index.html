@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>扫雷 · 无猜版 (No-Guess Minesweeper)</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">💣</span>
+        <div class="brand-text">
+          <h1>扫雷 <span class="badge-ng">无猜版</span></h1>
+          <p class="subtitle">每一局均经逻辑求解器验证，全程 100% 可推理、零盲猜</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="btn-seed" class="icon-btn" title="输入或分享棋盘种子码" aria-label="棋盘种子">
+          <span>🌱</span><span class="btn-label">种子</span>
+        </button>
+        <button id="btn-sound" class="icon-btn" title="开启/关闭音效" aria-label="切换音效">
+          <span id="sound-icon">🔊</span><span class="btn-label">音效</span>
+        </button>
+        <button id="btn-stats" class="icon-btn" title="战绩统计" aria-label="战绩统计">
+          <span>📊</span><span class="btn-label">统计</span>
+        </button>
+        <div class="theme-picker-wrap">
+          <button id="btn-theme" class="icon-btn" title="切换主题皮肤" aria-label="切换主题" aria-haspopup="true" aria-expanded="false">
+            <span id="theme-icon">🎨</span><span id="theme-label" class="btn-label">晴空浅色</span>
+          </button>
+          <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="选择主题">
+            <button class="theme-option" data-theme="light" role="menuitem">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #eef2f7 50%, #2563eb 50%);"></span>
+              <span>晴空浅色</span>
+            </button>
+            <button class="theme-option" data-theme="dark" role="menuitem">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #0f172a 50%, #3b82f6 50%);"></span>
+              <span>深邃暗夜</span>
+            </button>
+            <button class="theme-option" data-theme="classic" role="menuitem">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #c0c0c0 50%, #0000ff 50%);"></span>
+              <span>经典复古</span>
+            </button>
+            <button class="theme-option" data-theme="forest" role="menuitem">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #1b2e25 50%, #34d399 50%);"></span>
+              <span>森林抹茶</span>
+            </button>
+            <button class="theme-option" data-theme="cyber" role="menuitem">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #09071a 50%, #ec4899 50%);"></span>
+              <span>赛博霓虹</span>
+            </button>
+            <button class="theme-option" data-theme="sepia" role="menuitem">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, #f4ecd8 50%, #b45309 50%);"></span>
+              <span>暖阳纸感</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="controls-bar" aria-label="难度与功能控制">
+      <div class="difficulty-tabs" role="tablist" aria-label="选择难度">
+        <button class="diff-tab active" data-diff="beginner" role="tab" aria-selected="true">
+          初级 <span class="diff-meta">9×9 · 10雷</span>
+        </button>
+        <button class="diff-tab" data-diff="intermediate" role="tab" aria-selected="false">
+          中级 <span class="diff-meta">16×16 · 40雷</span>
+        </button>
+        <button class="diff-tab" data-diff="expert" role="tab" aria-selected="false">
+          高级 <span class="diff-meta">16×30 · 99雷</span>
+        </button>
+        <button class="diff-tab" data-diff="custom" role="tab" aria-selected="false">
+          自定义
+        </button>
+      </div>
+
+      <div class="tool-buttons">
+        <button id="btn-hint" class="tool-btn" title="获取下一步逻辑提示并高亮推理依据 (快捷键 H)">
+          💡 逻辑提示
+        </button>
+        <button id="btn-flag-mode" class="tool-btn" title="切换左键插旗模式 (快捷键 F)" aria-pressed="false">
+          🚩 插旗模式: 关
+        </button>
+        <button id="btn-replay" class="tool-btn" title="重玩当前棋盘" disabled>
+          🔄 重玩本局
+        </button>
+      </div>
+    </section>
+
+    <section id="custom-panel" class="custom-panel hidden" aria-label="自定义棋盘设置">
+      <div class="custom-fields">
+        <label>
+          行数 (6-24)
+          <input id="custom-rows" type="number" min="6" max="24" value="12">
+        </label>
+        <label>
+          列数 (6-36)
+          <input id="custom-cols" type="number" min="6" max="36" value="16">
+        </label>
+        <label>
+          雷数
+          <input id="custom-mines" type="number" min="1" max="150" value="30">
+        </label>
+        <span id="custom-density" class="density-tag">密度: 15.6%</span>
+        <button id="btn-custom-apply" class="primary-btn">开始自定义</button>
+      </div>
+    </section>
+
+    <main class="game-card">
+      <div class="hud">
+        <div class="counter" title="剩余雷数">
+          <span class="counter-icon">🚩</span>
+          <span id="mines-left" class="counter-value">010</span>
+        </div>
+
+        <button id="btn-reset" class="face-btn" title="重新开始 (快捷键 R)" aria-label="重新开始">
+          <span id="face-emoji">🙂</span>
+        </button>
+
+        <div class="counter" title="用时（秒）">
+          <span class="counter-icon">⏱️</span>
+          <span id="timer-display" class="counter-value">000</span>
+        </div>
+      </div>
+
+      <div class="progress-row" aria-label="当前进度与棋盘指标">
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <span id="progress-text" class="progress-text">进度 0%</span>
+        <span id="bbbv-badge" class="meta-pill hidden" title="3BV: 无插旗通关所需最少左键点击次数">3BV --</span>
+        <button id="seed-pill" class="meta-pill seed-pill hidden" title="点击复制本局种子码，分享给好友同图竞技">种子 ------</button>
+      </div>
+
+      <div id="hint-banner" class="hint-banner hidden" role="status" aria-live="polite">
+        <span id="hint-text"></span>
+        <div class="hint-actions">
+          <button id="btn-apply-hint" class="apply-hint-btn hidden">执行此步</button>
+          <button id="hint-close" class="hint-close" aria-label="关闭提示">✕</button>
+        </div>
+      </div>
+
+      <div class="board-scroll">
+        <div id="board-wrapper" class="board-wrapper">
+          <div id="board" class="board" role="grid" aria-label="扫雷棋盘"></div>
+          <div id="generating-overlay" class="generating-overlay hidden">
+            <div class="spinner"></div>
+            <span>正在生成无猜棋盘...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="verify-bar">
+        <span id="verify-status" class="verify-status">
+          ✓ 无猜模式已就绪 · 点击任意格子安全开局
+        </span>
+        <span class="shortcuts-tip">
+          左键翻开 · 右键/长按插旗 · 点数字/双键快开 · <code>Space</code> 快插/快开 · <code>H</code> 提示 · <code>R</code> 重开
+        </span>
+      </div>
+    </main>
+  </div>
+
+  <!-- Stats Modal -->
+  <div id="stats-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="stats-title">📊 战绩统计</h2>
+        <button id="stats-close" class="modal-close" aria-label="关闭">✕</button>
+      </div>
+      <div id="stats-body" class="stats-body"></div>
+      <div class="modal-footer">
+        <button id="btn-reset-stats" class="danger-btn">清空记录</button>
+        <button id="stats-ok" class="primary-btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seed Modal -->
+  <div id="seed-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seed-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="seed-title">🌱 棋盘种子码</h2>
+        <button id="seed-close" class="modal-close" aria-label="关闭">✕</button>
+      </div>
+      <div class="seed-body">
+        <p class="seed-desc">输入 6 位种子码后，在相同难度与首击位置下将生成完全一致的无猜棋盘，方便同图挑战或复盘。</p>
+        <div class="seed-input-row">
+          <input id="seed-input" type="text" maxlength="16" placeholder="例如: 7K3P9M" autocomplete="off">
+          <button id="btn-seed-random" class="tool-btn" type="button">随机</button>
+        </div>
+        <p id="seed-current-info" class="seed-current-info"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-seed-clear" class="danger-btn">清除固定种子</button>
+        <button id="btn-seed-apply" class="primary-btn">使用此种子新开一局</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="solver.js"></script>
+  <script src="effects.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
