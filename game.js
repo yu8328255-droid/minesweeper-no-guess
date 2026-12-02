@@ -22,7 +22,8 @@
   const STORAGE_KEYS = {
     theme: 'ng_ms_theme',
     stats: 'ng_ms_stats',
-    muted: 'ng_ms_muted'
+    muted: 'ng_ms_muted',
+    cellSize: 'ng_ms_cell_size'
   };
 
   // DOM Elements
@@ -55,6 +56,9 @@
   const btnHint = document.getElementById('btn-hint');
   const btnFlagMode = document.getElementById('btn-flag-mode');
   const btnReplay = document.getElementById('btn-replay');
+  const btnZoomOut = document.getElementById('btn-zoom-out');
+  const btnZoomIn = document.getElementById('btn-zoom-in');
+  const zoomValueEl = document.getElementById('zoom-value');
   const btnTheme = document.getElementById('btn-theme');
   const themeLabel = document.getElementById('theme-label');
   const themeMenu = document.getElementById('theme-menu');
@@ -112,6 +116,8 @@
   let pendingHintAction = null; // { type: 'safe'|'mine'|'unflag', idx: number }
   let lastGenInfo = null;
   let customFixedSeed = '';
+  let userCellSize = null; // null = auto, or number in [24, 56]
+  let currentCellSize = 36;
   let firstClickIdx = -1;
   let usedHintInGame = false;
   let chordPrimed = false;
@@ -328,14 +334,52 @@
     }
   }
 
-  function computeCellSize() {
+  function initCellSize() {
+    const saved = parseInt(localStorage.getItem(STORAGE_KEYS.cellSize), 10);
+    if (!isNaN(saved) && saved >= 24 && saved <= 56) {
+      userCellSize = saved;
+    }
+  }
+
+  function computeAutoCellSize() {
+    const isMobile = window.innerWidth <= 768;
+    if (isMobile) {
+      const availW = Math.max(260, window.innerWidth - 36);
+      if (cols <= 10) {
+        const fit = Math.floor((availW - 12 - (cols - 1) * 2) / cols);
+        return Math.max(36, Math.min(44, fit));
+      }
+      // For Intermediate (16 cols) & Expert (30 cols), keep large thumb-friendly cells with smooth panning
+      return 38;
+    }
     const maxW = Math.min(window.innerWidth - 52, 1040);
-    let size = 34;
-    if (cols >= 24) size = 28;
-    else if (cols >= 16) size = 30;
+    let size = 36;
+    if (cols >= 24) size = 30;
+    else if (cols >= 16) size = 32;
     const fit = Math.floor((maxW - 16 - (cols - 1) * 2) / cols);
-    size = Math.max(22, Math.min(size, fit));
+    return Math.max(26, Math.min(size, fit));
+  }
+
+  function computeCellSize() {
+    const size = userCellSize !== null ? userCellSize : computeAutoCellSize();
+    currentCellSize = size;
     document.documentElement.style.setProperty('--cell-size', size + 'px');
+    if (zoomValueEl) {
+      zoomValueEl.textContent = size + 'px';
+    }
+  }
+
+  function adjustZoom(delta) {
+    const next = Math.max(24, Math.min(56, currentCellSize + delta));
+    userCellSize = next;
+    localStorage.setItem(STORAGE_KEYS.cellSize, String(next));
+    computeCellSize();
+  }
+
+  function resetZoom() {
+    userCellSize = null;
+    localStorage.removeItem(STORAGE_KEYS.cellSize);
+    computeCellSize();
   }
 
   // --- Game Setup ---
@@ -967,6 +1011,9 @@
   btnApplyHint.addEventListener('click', applyPendingHint);
   btnFlagMode.addEventListener('click', toggleFlagMode);
   btnReplay.addEventListener('click', replayCurrentBoard);
+  if (btnZoomIn) btnZoomIn.addEventListener('click', () => adjustZoom(4));
+  if (btnZoomOut) btnZoomOut.addEventListener('click', () => adjustZoom(-4));
+  if (zoomValueEl) zoomValueEl.addEventListener('click', resetZoom);
   hintClose.addEventListener('click', () => { clearHints(); hideBanner(); });
 
   btnTheme.addEventListener('click', (e) => {
@@ -1059,5 +1106,6 @@
   // Boot
   initTheme();
   initSound();
+  initCellSize();
   initGame('beginner');
 })();
