@@ -9,11 +9,176 @@
   <title>扫雷 · 无猜版 (No-Guess Minesweeper)</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <div class="app">
+<body data-bg="aurora">
+  <div id="custom-bg-layer" class="custom-bg-layer hidden" aria-hidden="true"></div>
+
+  <!-- ==================== START SCREEN ==================== -->
+  <section id="start-screen" class="start-screen" aria-label="开始界面">
+    <div class="start-card">
+      <div class="start-top-bar">
+        <span class="badge-ng">✓ 100% 纯逻辑无猜</span>
+        <div class="start-quick-actions">
+          <button id="start-btn-sound" class="icon-btn compact" title="开启/关闭音效" aria-label="切换音效">
+            <span id="start-sound-icon">🔊</span>
+          </button>
+          <button id="start-btn-stats" class="icon-btn compact" title="战绩统计" aria-label="战绩统计">
+            <span>📊</span><span>战绩</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="start-hero">
+        <div class="start-logo" aria-hidden="true">💣</div>
+        <h1 class="start-title">扫雷 <span class="start-title-sub">无猜版</span></h1>
+        <p class="start-desc">首击必开安全区 · 全程零盲猜推理 · 支持触控缩放</p>
+      </div>
+
+      <!-- 1. Choose Difficulty -->
+      <div class="start-section">
+        <h2 class="start-section-title">🎯 选择难度</h2>
+        <div class="start-diff-grid" role="radiogroup" aria-label="选择游戏难度">
+          <button class="start-diff-card active" data-start-diff="beginner" type="button">
+            <div class="diff-card-icon">🌱</div>
+            <div class="diff-card-info">
+              <div class="diff-card-name">初级</div>
+              <div class="diff-card-spec">9 × 9 · 10 雷</div>
+            </div>
+            <div id="start-best-beginner" class="diff-card-best">最快 --</div>
+          </button>
+
+          <button class="start-diff-card" data-start-diff="intermediate" type="button">
+            <div class="diff-card-icon">⚡</div>
+            <div class="diff-card-info">
+              <div class="diff-card-name">中级</div>
+              <div class="diff-card-spec">16 × 16 · 40 雷</div>
+            </div>
+            <div id="start-best-intermediate" class="diff-card-best">最快 --</div>
+          </button>
+
+          <button class="start-diff-card" data-start-diff="expert" type="button">
+            <div class="diff-card-icon">🔥</div>
+            <div class="diff-card-info">
+              <div class="diff-card-name">高级</div>
+              <div class="diff-card-spec">16 × 30 · 99 雷</div>
+            </div>
+            <div id="start-best-expert" class="diff-card-best">最快 --</div>
+          </button>
+
+          <button class="start-diff-card" data-start-diff="custom" type="button">
+            <div class="diff-card-icon">🛠️</div>
+            <div class="diff-card-info">
+              <div class="diff-card-name">自定义</div>
+              <div id="start-custom-spec" class="diff-card-spec">12 × 16 · 30 雷</div>
+            </div>
+            <div class="diff-card-best">自由设定</div>
+          </button>
+        </div>
+
+        <div id="start-custom-box" class="start-custom-box hidden">
+          <div class="custom-fields">
+            <label>
+              行数 (6-24)
+              <input id="start-custom-rows" type="number" min="6" max="24" value="12">
+            </label>
+            <label>
+              列数 (6-36)
+              <input id="start-custom-cols" type="number" min="6" max="36" value="16">
+            </label>
+            <label>
+              雷数
+              <input id="start-custom-mines" type="number" min="1" max="150" value="30">
+            </label>
+            <span id="start-custom-density" class="density-tag">密度: 15.6%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Choose Background -->
+      <div class="start-section">
+        <h2 class="start-section-title">🖼️ 选择背景</h2>
+        <div class="start-bg-grid" role="radiogroup" aria-label="选择背景风格">
+          <button class="bg-card active" data-bg-choice="aurora" type="button">
+            <span class="bg-preview preview-aurora"></span>
+            <span class="bg-name">极光流彩</span>
+          </button>
+          <button class="bg-card" data-bg-choice="pure" type="button">
+            <span class="bg-preview preview-pure"></span>
+            <span class="bg-name">简约纯色</span>
+          </button>
+          <button class="bg-card" data-bg-choice="starry" type="button">
+            <span class="bg-preview preview-starry"></span>
+            <span class="bg-name">星空微光</span>
+          </button>
+          <button class="bg-card" data-bg-choice="sunset" type="button">
+            <span class="bg-preview preview-sunset"></span>
+            <span class="bg-name">落日余晖</span>
+          </button>
+          <button class="bg-card" data-bg-choice="ocean" type="button">
+            <span class="bg-preview preview-ocean"></span>
+            <span class="bg-name">深海波光</span>
+          </button>
+          <button class="bg-card" data-bg-choice="grid" type="button">
+            <span class="bg-preview preview-grid"></span>
+            <span class="bg-name">几何蓝图</span>
+          </button>
+          <button id="btn-bg-upload" class="bg-card" data-bg-choice="photo" type="button">
+            <span id="preview-photo" class="bg-preview preview-photo">📷</span>
+            <span class="bg-name">自定义图</span>
+          </button>
+        </div>
+        <input id="bg-file-input" type="file" accept="image/*" class="hidden">
+      </div>
+
+      <!-- 3. Choose Board Theme -->
+      <div class="start-section">
+        <h2 class="start-section-title">🎨 棋盘主题配色</h2>
+        <div class="start-theme-pills" role="radiogroup" aria-label="选择棋盘配色">
+          <button class="start-theme-pill" data-theme="light" type="button">
+            <span class="theme-swatch" style="background: linear-gradient(135deg, #eef2f7 50%, #2563eb 50%);"></span>
+            <span>晴空浅色</span>
+          </button>
+          <button class="start-theme-pill" data-theme="dark" type="button">
+            <span class="theme-swatch" style="background: linear-gradient(135deg, #0f172a 50%, #3b82f6 50%);"></span>
+            <span>深邃暗夜</span>
+          </button>
+          <button class="start-theme-pill" data-theme="classic" type="button">
+            <span class="theme-swatch" style="background: linear-gradient(135deg, #c0c0c0 50%, #0000ff 50%);"></span>
+            <span>经典复古</span>
+          </button>
+          <button class="start-theme-pill" data-theme="forest" type="button">
+            <span class="theme-swatch" style="background: linear-gradient(135deg, #1b2e25 50%, #34d399 50%);"></span>
+            <span>森林抹茶</span>
+          </button>
+          <button class="start-theme-pill" data-theme="cyber" type="button">
+            <span class="theme-swatch" style="background: linear-gradient(135deg, #09071a 50%, #ec4899 50%);"></span>
+            <span>赛博霓虹</span>
+          </button>
+          <button class="start-theme-pill" data-theme="sepia" type="button">
+            <span class="theme-swatch" style="background: linear-gradient(135deg, #f4ecd8 50%, #b45309 50%);"></span>
+            <span>暖阳纸感</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- CTA Actions -->
+      <div class="start-cta-row">
+        <button id="btn-resume-game" class="resume-btn hidden" type="button">
+          ▶ 继续对局
+        </button>
+        <button id="btn-start-play" class="start-play-btn" type="button">
+          🚀 开始游戏
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== GAME SCREEN ==================== -->
+  <div id="game-screen" class="app hidden">
     <header class="header">
       <div class="brand">
-        <span class="brand-icon" aria-hidden="true">💣</span>
+        <button id="btn-home" class="icon-btn home-btn" title="返回开始界面" aria-label="返回主菜单">
+          <span>🏠</span><span class="btn-label">主菜单</span>
+        </button>
         <div class="brand-text">
           <h1>扫雷 <span class="badge-ng">无猜版</span></h1>
           <p class="subtitle">每一局均经逻辑求解器验证，全程 100% 可推理、零盲猜</p>
@@ -30,10 +195,11 @@
           <span>📊</span><span class="btn-label">统计</span>
         </button>
         <div class="theme-picker-wrap">
-          <button id="btn-theme" class="icon-btn" title="切换主题皮肤" aria-label="切换主题" aria-haspopup="true" aria-expanded="false">
+          <button id="btn-theme" class="icon-btn" title="切换主题与背景" aria-label="切换主题" aria-haspopup="true" aria-expanded="false">
             <span id="theme-icon">🎨</span><span id="theme-label" class="btn-label">晴空浅色</span>
           </button>
-          <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="选择主题">
+          <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="选择主题与背景">
+            <div class="menu-group-label">棋盘配色</div>
             <button class="theme-option" data-theme="light" role="menuitem">
               <span class="theme-swatch" style="background: linear-gradient(135deg, #eef2f7 50%, #2563eb 50%);"></span>
               <span>晴空浅色</span>
@@ -58,6 +224,14 @@
               <span class="theme-swatch" style="background: linear-gradient(135deg, #f4ecd8 50%, #b45309 50%);"></span>
               <span>暖阳纸感</span>
             </button>
+            <div class="menu-divider"></div>
+            <div class="menu-group-label">背景风格</div>
+            <button class="bg-option" data-bg-choice="aurora" role="menuitem">✨ 极光流彩</button>
+            <button class="bg-option" data-bg-choice="pure" role="menuitem">⬜ 简约纯色</button>
+            <button class="bg-option" data-bg-choice="starry" role="menuitem">🌌 星空微光</button>
+            <button class="bg-option" data-bg-choice="sunset" role="menuitem">🌇 落日余晖</button>
+            <button class="bg-option" data-bg-choice="ocean" role="menuitem">🌊 深海波光</button>
+            <button class="bg-option" data-bg-choice="grid" role="menuitem">📐 几何蓝图</button>
           </div>
         </div>
       </div>

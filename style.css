@@ -233,14 +233,91 @@
 html, body {
   margin: 0;
   padding: 0;
-  min-height: 100%;
-  background: var(--bg);
+  min-height: 100dvh;
+  background-color: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   overscroll-behavior: none;
+  transition: background-color 0.25s ease, color 0.2s ease;
+}
+
+/* ==================== AMBIENT BACKGROUNDS ==================== */
+body[data-bg="pure"] {
+  background-image: none;
+}
+
+body[data-bg="aurora"] {
+  background-image:
+    radial-gradient(at 12% 15%, color-mix(in srgb, var(--accent) 28%, transparent) 0px, transparent 52%),
+    radial-gradient(at 88% 18%, rgba(16, 185, 129, 0.24) 0px, transparent 50%),
+    radial-gradient(at 52% 88%, rgba(168, 85, 247, 0.22) 0px, transparent 55%);
+  background-attachment: fixed;
+}
+
+body[data-bg="starry"] {
+  background-color: #090d1a;
+  background-image:
+    radial-gradient(1.5px 1.5px at 18% 24%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(1px 1px at 72% 16%, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(2px 2px at 42% 62%, rgba(191, 219, 254, 0.8), transparent),
+    radial-gradient(1.5px 1.5px at 84% 74%, rgba(255, 255, 255, 0.7), transparent),
+    radial-gradient(1px 1px at 28% 82%, rgba(255, 255, 255, 0.65), transparent),
+    radial-gradient(1.5px 1.5px at 63% 38%, rgba(221, 214, 254, 0.8), transparent),
+    radial-gradient(ellipse at 50% 0%, #1e1b4b 0%, #090d1a 68%, #05070f 100%);
+  background-attachment: fixed;
+}
+
+body[data-bg="sunset"] {
+  background-color: #2b162c;
+  background-image: linear-gradient(135deg, #1e1b4b 0%, #6b21a8 34%, #db2777 68%, #f59e0b 100%);
+  background-attachment: fixed;
+}
+
+body[data-bg="ocean"] {
+  background-color: #082f49;
+  background-image:
+    radial-gradient(at 20% 20%, rgba(34, 211, 238, 0.28) 0px, transparent 55%),
+    linear-gradient(160deg, #082f49 0%, #0f766e 52%, #022c22 100%);
+  background-attachment: fixed;
+}
+
+body[data-bg="grid"] {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--accent) 13%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 13%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-attachment: fixed;
+}
+
+.custom-bg-layer {
+  position: fixed;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  z-index: -1;
+}
+
+.custom-bg-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.28);
+}
+
+/* Keep top header crisp and readable over dark/photo scenic backgrounds */
+body[data-bg="starry"] .header,
+body[data-bg="sunset"] .header,
+body[data-bg="ocean"] .header,
+body[data-bg="photo"] .header {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
 }
 
 .app {
@@ -1167,7 +1244,432 @@ html, body {
   border-top: 1px solid var(--border);
 }
 
+/* ==================== START SCREEN ==================== */
+.start-screen {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(18px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
+}
+
+.start-card {
+  width: 100%;
+  max-width: 580px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  padding: 22px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: start-enter 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes start-enter {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.start-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.start-quick-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.icon-btn.compact {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.start-hero {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.start-logo {
+  font-size: 46px;
+  line-height: 1;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.2));
+}
+
+.start-title {
+  margin: 2px 0 0;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.start-title-sub {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.start-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.start-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.start-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+/* Difficulty Cards */
+.start-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.start-diff-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s, box-shadow 0.15s;
+}
+
+.start-diff-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  transform: translateY(-1px);
+}
+
+.start-diff-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.diff-card-icon {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.diff-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.diff-card-name {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.diff-card-spec {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.diff-card-best {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 3px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.start-custom-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border);
+}
+
+/* Background Cards */
+.start-bg-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.bg-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+
+.bg-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.bg-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.bg-preview {
+  width: 100%;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  background-size: cover;
+  background-position: center;
+}
+
+.preview-aurora {
+  background:
+    radial-gradient(at 15% 20%, rgba(59, 130, 246, 0.8), transparent 60%),
+    radial-gradient(at 85% 25%, rgba(16, 185, 129, 0.75), transparent 60%),
+    linear-gradient(135deg, #1e293b, #312e81);
+}
+
+.preview-pure {
+  background: var(--bg);
+  border-color: var(--border);
+}
+
+.preview-starry {
+  background:
+    radial-gradient(1.5px 1.5px at 25% 35%, #fff, transparent),
+    radial-gradient(1.5px 1.5px at 70% 25%, #fff, transparent),
+    radial-gradient(2px 2px at 50% 70%, #bfdbfe, transparent),
+    linear-gradient(160deg, #1e1b4b, #090d1a);
+}
+
+.preview-sunset {
+  background: linear-gradient(135deg, #1e1b4b 0%, #7e22ce 38%, #db2777 72%, #f59e0b 100%);
+}
+
+.preview-ocean {
+  background: linear-gradient(150deg, #082f49 0%, #0f766e 60%, #022c22 100%);
+}
+
+.preview-grid {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--accent) 32%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 32%, transparent) 1px, transparent 1px);
+  background-size: 9px 9px;
+  border-color: var(--border);
+}
+
+.preview-photo {
+  background-color: var(--surface);
+  border: 1px dashed var(--border);
+}
+
+.bg-name {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Start Theme Pills */
+.start-theme-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.start-theme-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.start-theme-pill:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.start-theme-pill.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Start CTA Buttons */
+.start-cta-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.start-play-btn {
+  flex: 1;
+  padding: 14px 20px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 78%, #10b981));
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 36%, transparent);
+  transition: transform 0.12s, filter 0.15s;
+}
+
+.start-play-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.start-play-btn:active {
+  transform: scale(0.98);
+}
+
+.resume-btn {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.resume-btn:hover {
+  background: var(--accent-soft);
+}
+
+/* In-game menu group labels & bg options */
+.menu-group-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 4px 10px 2px;
+}
+
+.menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 6px;
+}
+
+.bg-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+
+.bg-option:hover {
+  background: var(--surface-subtle);
+}
+
+.bg-option.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Frosted card polish in-game over scenic backgrounds */
+.game-card,
+.difficulty-tabs,
+.custom-panel {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
 @media (max-width: 640px) {
+  .start-screen {
+    padding: calc(10px + env(safe-area-inset-top)) 10px calc(18px + env(safe-area-inset-bottom));
+    align-items: flex-start;
+  }
+  .start-card {
+    padding: 16px 14px 18px;
+    gap: 14px;
+    border-radius: 16px;
+  }
+  .start-logo {
+    font-size: 38px;
+  }
+  .start-title {
+    font-size: 24px;
+  }
+  .start-diff-card {
+    padding: 10px 9px;
+    gap: 8px;
+  }
+  .diff-card-best {
+    display: none;
+  }
+  .start-bg-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .bg-preview {
+    height: 30px;
+  }
+  .start-theme-pills {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .start-theme-pill {
+    padding: 7px 8px;
+    font-size: 11px;
+  }
   .app {
     padding: calc(10px + env(safe-area-inset-top)) 8px calc(20px + env(safe-area-inset-bottom));
     gap: 10px;

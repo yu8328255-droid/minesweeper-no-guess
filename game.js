@@ -21,9 +21,40 @@
 
   const STORAGE_KEYS = {
     theme: 'ng_ms_theme',
+    bg: 'ng_ms_bg',
+    bgPhoto: 'ng_ms_bg_photo',
+    lastDiff: 'ng_ms_last_diff',
     stats: 'ng_ms_stats',
     muted: 'ng_ms_muted',
     cellSize: 'ng_ms_cell_size'
+  };
+
+  // Start Screen Elements
+  const startScreenEl = document.getElementById('start-screen');
+  const gameScreenEl = document.getElementById('game-screen');
+  const customBgLayerEl = document.getElementById('custom-bg-layer');
+  const startDiffCards = document.querySelectorAll('.start-diff-card');
+  const startCustomBox = document.getElementById('start-custom-box');
+  const startCustomRows = document.getElementById('start-custom-rows');
+  const startCustomCols = document.getElementById('start-custom-cols');
+  const startCustomMines = document.getElementById('start-custom-mines');
+  const startCustomDensity = document.getElementById('start-custom-density');
+  const startCustomSpec = document.getElementById('start-custom-spec');
+  const bgCards = document.querySelectorAll('.bg-card');
+  const bgOptions = document.querySelectorAll('.bg-option');
+  const bgFileInput = document.getElementById('bg-file-input');
+  const previewPhotoEl = document.getElementById('preview-photo');
+  const startThemePills = document.querySelectorAll('.start-theme-pill');
+  const btnStartPlay = document.getElementById('btn-start-play');
+  const btnResumeGame = document.getElementById('btn-resume-game');
+  const btnHome = document.getElementById('btn-home');
+  const startBtnSound = document.getElementById('start-btn-sound');
+  const startSoundIcon = document.getElementById('start-sound-icon');
+  const startBtnStats = document.getElementById('start-btn-stats');
+  const startBestEls = {
+    beginner: document.getElementById('start-best-beginner'),
+    intermediate: document.getElementById('start-best-intermediate'),
+    expert: document.getElementById('start-best-expert')
   };
 
   // DOM Elements
@@ -128,9 +159,14 @@
 
   let timerId = null;
   let startTimeMs = 0;
+  let pauseStartedAt = 0;
   let elapsedSec = 0;
+  let selectedStartDiff = 'beginner';
+  let currentBg = 'aurora';
 
-  // --- Theme & Sound ---
+  const VALID_BGS = ['aurora', 'pure', 'starry', 'sunset', 'ocean', 'grid', 'photo'];
+
+  // --- Theme, Background & Sound ---
   function initTheme() {
     const saved = localStorage.getItem(STORAGE_KEYS.theme);
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -145,7 +181,86 @@
     themeOptions.forEach((opt) => {
       opt.classList.toggle('active', opt.dataset.theme === valid);
     });
+    startThemePills.forEach((pill) => {
+      pill.classList.toggle('active', pill.dataset.theme === valid);
+    });
     localStorage.setItem(STORAGE_KEYS.theme, valid);
+  }
+
+  function initBackground() {
+    const savedBg = localStorage.getItem(STORAGE_KEYS.bg);
+    const savedPhoto = localStorage.getItem(STORAGE_KEYS.bgPhoto);
+    if (savedPhoto && previewPhotoEl) {
+      previewPhotoEl.style.backgroundImage = `url(${savedPhoto})`;
+      previewPhotoEl.textContent = '';
+    }
+    const initialBg = (savedBg && VALID_BGS.includes(savedBg)) ? savedBg : 'aurora';
+    if (initialBg === 'photo' && !savedPhoto) {
+      applyBackground('aurora');
+    } else {
+      applyBackground(initialBg);
+    }
+  }
+
+  function applyBackground(bgChoice) {
+    const valid = VALID_BGS.includes(bgChoice) ? bgChoice : 'aurora';
+    currentBg = valid;
+    document.body.setAttribute('data-bg', valid);
+
+    if (valid === 'photo') {
+      const savedPhoto = localStorage.getItem(STORAGE_KEYS.bgPhoto);
+      if (savedPhoto && customBgLayerEl) {
+        customBgLayerEl.style.backgroundImage = `url(${savedPhoto})`;
+        customBgLayerEl.classList.remove('hidden');
+      }
+    } else if (customBgLayerEl) {
+      customBgLayerEl.classList.add('hidden');
+    }
+
+    bgCards.forEach((card) => {
+      card.classList.toggle('active', card.dataset.bgChoice === valid);
+    });
+    bgOptions.forEach((opt) => {
+      opt.classList.toggle('active', opt.dataset.bgChoice === valid);
+    });
+    localStorage.setItem(STORAGE_KEYS.bg, valid);
+  }
+
+  function handleCustomPhotoFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1280;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        try {
+          localStorage.setItem(STORAGE_KEYS.bgPhoto, dataUrl);
+        } catch (_) {}
+        if (previewPhotoEl) {
+          previewPhotoEl.style.backgroundImage = `url(${dataUrl})`;
+          previewPhotoEl.textContent = '';
+        }
+        if (customBgLayerEl) {
+          customBgLayerEl.style.backgroundImage = `url(${dataUrl})`;
+        }
+        applyBackground('photo');
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
   }
 
   function closeThemeMenu() {
@@ -160,7 +275,9 @@
 
   function applySound(muted) {
     if (FX) FX.setMuted(muted);
-    soundIcon.textContent = muted ? '🔇' : '🔊';
+    const icon = muted ? '🔇' : '🔊';
+    soundIcon.textContent = icon;
+    if (startSoundIcon) startSoundIcon.textContent = icon;
     localStorage.setItem(STORAGE_KEYS.muted, muted ? '1' : '0');
   }
 
@@ -242,6 +359,7 @@
   function startTimer() {
     stopTimer();
     elapsedSec = 0;
+    pauseStartedAt = 0;
     startTimeMs = performance.now();
     updateHUD();
     timerId = setInterval(() => {
@@ -254,6 +372,28 @@
     if (timerId !== null) {
       clearInterval(timerId);
       timerId = null;
+    }
+    pauseStartedAt = 0;
+  }
+
+  function pauseTimer() {
+    if (timerId !== null) {
+      clearInterval(timerId);
+      timerId = null;
+      pauseStartedAt = performance.now();
+    }
+  }
+
+  function resumeTimer() {
+    if (status === 'playing' && timerId === null) {
+      if (pauseStartedAt > 0) {
+        startTimeMs += (performance.now() - pauseStartedAt);
+        pauseStartedAt = 0;
+      }
+      timerId = setInterval(() => {
+        elapsedSec++;
+        timerEl.textContent = pad3(elapsedSec);
+      }, 1000);
     }
   }
 
@@ -929,6 +1069,11 @@
       return;
     }
 
+    // Ignore in-game hotkeys while on the Start Screen
+    if (startScreenEl && !startScreenEl.classList.contains('hidden')) {
+      return;
+    }
+
     if (e.key === 'r' || e.key === 'R') {
       e.preventDefault();
       initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
@@ -1030,17 +1175,28 @@
     });
   });
 
+  bgOptions.forEach((opt) => {
+    opt.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyBackground(opt.dataset.bgChoice);
+      closeThemeMenu();
+    });
+  });
+
   document.addEventListener('click', (e) => {
     if (!themeMenu.classList.contains('hidden') && !e.target.closest('.theme-picker-wrap')) {
       closeThemeMenu();
     }
   });
 
-  btnSound.addEventListener('click', () => {
+  function handleToggleSound() {
     const muted = FX ? !FX.isMuted() : true;
     applySound(muted);
     if (!muted && FX) FX.playReveal();
-  });
+  }
+
+  btnSound.addEventListener('click', handleToggleSound);
+  if (startBtnSound) startBtnSound.addEventListener('click', handleToggleSound);
 
   // Seed pill copy
   seedPillEl.addEventListener('click', () => {
@@ -1087,10 +1243,13 @@
   });
 
   // Stats modal
-  btnStats.addEventListener('click', () => {
+  function openStatsModal() {
     renderStatsModal();
     statsModal.classList.remove('hidden');
-  });
+  }
+
+  btnStats.addEventListener('click', openStatsModal);
+  if (startBtnStats) startBtnStats.addEventListener('click', openStatsModal);
   statsClose.addEventListener('click', () => statsModal.classList.add('hidden'));
   statsOk.addEventListener('click', () => statsModal.classList.add('hidden'));
   statsModal.addEventListener('click', (e) => {
@@ -1099,13 +1258,150 @@
   btnResetStats.addEventListener('click', () => {
     localStorage.removeItem(STORAGE_KEYS.stats);
     renderStatsModal();
+    refreshStartBestBadges();
   });
 
-  window.addEventListener('resize', computeCellSize);
+  // --- Start Screen Wiring ---
+  function refreshStartBestBadges() {
+    const stats = loadStats();
+    for (const key of ['beginner', 'intermediate', 'expert']) {
+      const el = startBestEls[key];
+      if (!el) continue;
+      const entry = stats[key];
+      el.textContent = (entry && entry.best !== null) ? `最快 ${entry.best}s` : '最快 --';
+    }
+  }
 
-  // Boot
+  function updateStartCustomDensity() {
+    const r = Math.max(6, Math.min(24, parseInt(startCustomRows.value, 10) || 12));
+    const c = Math.max(6, Math.min(36, parseInt(startCustomCols.value, 10) || 16));
+    const maxRecommended = Math.max(1, Math.floor(r * c * 0.25));
+    const maxHard = Math.max(1, r * c - 9);
+    startCustomMines.max = String(maxHard);
+    let m = parseInt(startCustomMines.value, 10) || 1;
+    if (m > maxHard) m = maxHard;
+    const density = ((m / (r * c)) * 100).toFixed(1);
+    startCustomDensity.textContent = `密度: ${density}%`;
+    startCustomDensity.classList.toggle('warn', m > maxRecommended);
+    if (startCustomSpec) {
+      startCustomSpec.textContent = `${r} × ${c} · ${m} 雷`;
+    }
+  }
+
+  function selectStartDifficulty(diff) {
+    const valid = ['beginner', 'intermediate', 'expert', 'custom'].includes(diff) ? diff : 'beginner';
+    selectedStartDiff = valid;
+    startDiffCards.forEach((card) => {
+      card.classList.toggle('active', card.dataset.startDiff === valid);
+    });
+    if (startCustomBox) {
+      startCustomBox.classList.toggle('hidden', valid !== 'custom');
+    }
+    if (valid === 'custom') {
+      updateStartCustomDensity();
+    }
+    localStorage.setItem(STORAGE_KEYS.lastDiff, valid);
+  }
+
+  function openStartScreen() {
+    pauseTimer();
+    closeThemeMenu();
+    refreshStartBestBadges();
+    if (btnResumeGame) {
+      btnResumeGame.classList.toggle('hidden', status !== 'playing');
+    }
+    gameScreenEl.classList.add('hidden');
+    startScreenEl.classList.remove('hidden');
+  }
+
+  function startNewGameFromMenu() {
+    const diff = selectedStartDiff;
+    startScreenEl.classList.add('hidden');
+    gameScreenEl.classList.remove('hidden');
+
+    // Sync in-game difficulty tabs
+    diffTabs.forEach((tab) => {
+      const active = tab.dataset.diff === diff;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+
+    if (diff === 'custom') {
+      const r = Math.max(6, Math.min(24, parseInt(startCustomRows.value, 10) || 12));
+      const c = Math.max(6, Math.min(36, parseInt(startCustomCols.value, 10) || 16));
+      const maxHard = Math.max(1, r * c - 9);
+      const m = Math.max(1, Math.min(maxHard, parseInt(startCustomMines.value, 10) || 10));
+      customRowsInput.value = String(r);
+      customColsInput.value = String(c);
+      customMinesInput.value = String(m);
+      customPanel.classList.remove('hidden');
+      updateCustomDensity();
+      initGame('custom', { rows: r, cols: c, mines: m });
+    } else {
+      customPanel.classList.add('hidden');
+      initGame(diff);
+    }
+    if (FX) FX.playReveal();
+  }
+
+  function resumeExistingGame() {
+    startScreenEl.classList.add('hidden');
+    gameScreenEl.classList.remove('hidden');
+    computeCellSize();
+    resumeTimer();
+  }
+
+  startDiffCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      selectStartDifficulty(card.dataset.startDiff);
+    });
+  });
+
+  if (startCustomRows) startCustomRows.addEventListener('input', updateStartCustomDensity);
+  if (startCustomCols) startCustomCols.addEventListener('input', updateStartCustomDensity);
+  if (startCustomMines) startCustomMines.addEventListener('input', updateStartCustomDensity);
+
+  bgCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      const choice = card.dataset.bgChoice;
+      if (choice === 'photo') {
+        bgFileInput.click();
+      } else {
+        applyBackground(choice);
+      }
+    });
+  });
+
+  if (bgFileInput) {
+    bgFileInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleCustomPhotoFile(file);
+      bgFileInput.value = '';
+    });
+  }
+
+  startThemePills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      applyTheme(pill.dataset.theme);
+    });
+  });
+
+  if (btnStartPlay) btnStartPlay.addEventListener('click', startNewGameFromMenu);
+  if (btnResumeGame) btnResumeGame.addEventListener('click', resumeExistingGame);
+  if (btnHome) btnHome.addEventListener('click', openStartScreen);
+
+  window.addEventListener('resize', () => {
+    if (!gameScreenEl.classList.contains('hidden')) {
+      computeCellSize();
+    }
+  });
+
+  // Boot onto Start Screen
   initTheme();
+  initBackground();
   initSound();
   initCellSize();
-  initGame('beginner');
+  const savedDiff = localStorage.getItem(STORAGE_KEYS.lastDiff);
+  selectStartDifficulty(savedDiff || 'beginner');
+  refreshStartBestBadges();
 })();
