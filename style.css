@@ -895,6 +895,41 @@ body[data-bg="photo"] .header {
   user-select: none;
   -webkit-user-select: none;
   text-align: left;
+  transition: box-shadow 0.18s ease;
+}
+
+.board-wrapper.flag-mode-on {
+  box-shadow:
+    0 0 0 2.5px var(--warning),
+    0 4px 16px color-mix(in srgb, var(--warning) 28%, transparent),
+    inset 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.mode-toast {
+  position: fixed;
+  top: calc(18px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(0);
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 95;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.mode-toast.flag-on {
+  background: var(--warning);
+  color: #111827;
+}
+
+.mode-toast.flag-off {
+  background: var(--surface);
+  color: var(--text);
+  border: 1.5px solid var(--accent);
 }
 
 .board {

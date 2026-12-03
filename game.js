@@ -58,7 +58,9 @@
   };
 
   // DOM Elements
+  const boardWrapperEl = document.getElementById('board-wrapper');
   const boardEl = document.getElementById('board');
+  const modeToastEl = document.getElementById('mode-toast');
   const minesLeftEl = document.getElementById('mines-left');
   const timerEl = document.getElementById('timer-display');
   const faceBtn = document.getElementById('btn-reset');
@@ -153,9 +155,15 @@
   let usedHintInGame = false;
   let chordPrimed = false;
 
-  // Touch long-press state
+  // Touch long-press & double-tap state
+  const DOUBLE_TAP_MS = 340;
   let touchTimer = null;
   let touchHandledLongPress = false;
+  let lastRevTapIdx = -1;
+  let lastRevTapTime = 0;
+  let lastRevTapWasBlank = false;
+  let lastOutsideBlankTapTime = 0;
+  let modeToastTimer = null;
 
   let timerId = null;
   let startTimeMs = 0;
@@ -548,6 +556,12 @@
     firstClickIdx = -1;
     lastGenInfo = null;
     usedHintInGame = false;
+    lastRevTapIdx = -1;
+    lastRevTapTime = 0;
+    lastRevTapWasBlank = false;
+    if (flagMode) {
+      toggleFlagMode(false);
+    }
     btnReplay.disabled = true;
 
     bbbvBadgeEl.classList.add('hidden');
@@ -986,11 +1000,35 @@
 
     if (e.button === 0) {
       if (status === 'idle') {
+        lastRevTapIdx = -1;
+        lastRevTapTime = 0;
+        lastRevTapWasBlank = false;
         handleFirstClick(idx);
         return;
       }
       if (state[idx] === 1) {
-        if (nums[idx] > 0) {
+        const now = performance.now();
+        const isBlankCell = nums[idx] === 0;
+        const isDoubleTap = isBlankCell
+          ? (lastRevTapWasBlank && (now - lastRevTapTime) <= DOUBLE_TAP_MS)
+          : (lastRevTapIdx === idx && (now - lastRevTapTime) <= DOUBLE_TAP_MS);
+
+        if (isDoubleTap) {
+          lastRevTapIdx = -1;
+          lastRevTapTime = 0;
+          lastRevTapWasBlank = false;
+          toggleFlagMode(true);
+          if (!isBlankCell && flagMode) {
+            focusNumberScope(idx, false);
+          }
+          return;
+        }
+
+        lastRevTapIdx = idx;
+        lastRevTapTime = now;
+        lastRevTapWasBlank = isBlankCell;
+
+        if (!isBlankCell) {
           const chorded = chordCell(idx);
           if (!chorded) {
             focusNumberScope(idx, true);
@@ -998,12 +1036,17 @@
         } else {
           clearNumberFocus();
         }
-      } else if (flagMode) {
-        clickCount++;
-        toggleFlag(idx);
       } else {
-        clickCount++;
-        revealCell(idx, true);
+        lastRevTapIdx = -1;
+        lastRevTapTime = 0;
+        lastRevTapWasBlank = false;
+        if (flagMode) {
+          clickCount++;
+          toggleFlag(idx);
+        } else {
+          clickCount++;
+          revealCell(idx, true);
+        }
       }
     } else if (e.button === 1) {
       if (status === 'playing' && state[idx] === 1) {
@@ -1095,11 +1138,49 @@
   });
 
   // --- Controls Wiring ---
-  function toggleFlagMode() {
+  function showModeToast(isOn) {
+    if (!modeToastEl) return;
+    if (modeToastTimer) clearTimeout(modeToastTimer);
+    modeToastEl.textContent = isOn ? '🚩 插旗模式：已开启' : '⛏️ 翻开模式：已开启';
+    modeToastEl.className = 'mode-toast ' + (isOn ? 'flag-on' : 'flag-off');
+    modeToastTimer = setTimeout(() => {
+      modeToastEl.classList.add('hidden');
+    }, 950);
+  }
+
+  function toggleFlagMode(showFeedback = true) {
     flagMode = !flagMode;
     btnFlagMode.textContent = flagMode ? '🚩 插旗模式: 开' : '🚩 插旗模式: 关';
     btnFlagMode.setAttribute('aria-pressed', String(flagMode));
     btnFlagMode.classList.toggle('active-mode', flagMode);
+    if (boardWrapperEl) {
+      boardWrapperEl.classList.toggle('flag-mode-on', flagMode);
+    }
+    if (showFeedback) {
+      showModeToast(flagMode);
+      if (FX) {
+        if (flagMode) FX.playFlag();
+        else FX.playUnflag();
+      }
+      if (navigator.vibrate) navigator.vibrate(20);
+    }
+  }
+
+  // Double-tap / double-click on empty area outside controls & cells to toggle Flag Mode
+  if (gameScreenEl) {
+    gameScreenEl.addEventListener('click', (e) => {
+      if (status !== 'playing' && status !== 'idle') return;
+      if (e.target.closest('button, input, label, a, .cell, .theme-menu, .modal, .hint-banner, .zoom-group')) {
+        return;
+      }
+      const now = performance.now();
+      if ((now - lastOutsideBlankTapTime) <= DOUBLE_TAP_MS) {
+        lastOutsideBlankTapTime = 0;
+        toggleFlagMode(true);
+      } else {
+        lastOutsideBlankTapTime = now;
+      }
+    });
   }
 
   diffTabs.forEach((tab) => {
@@ -1154,7 +1235,7 @@
 
   btnHint.addEventListener('click', requestHint);
   btnApplyHint.addEventListener('click', applyPendingHint);
-  btnFlagMode.addEventListener('click', toggleFlagMode);
+  btnFlagMode.addEventListener('click', () => toggleFlagMode(true));
   btnReplay.addEventListener('click', replayCurrentBoard);
   if (btnZoomIn) btnZoomIn.addEventListener('click', () => adjustZoom(4));
   if (btnZoomOut) btnZoomOut.addEventListener('click', () => adjustZoom(-4));
