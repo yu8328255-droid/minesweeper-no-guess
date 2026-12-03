@@ -86,6 +86,7 @@
   const customDensityEl = document.getElementById('custom-density');
   const customApplyBtn = document.getElementById('btn-custom-apply');
 
+  const btnUndo = document.getElementById('btn-undo');
   const btnHint = document.getElementById('btn-hint');
   const btnFlagMode = document.getElementById('btn-flag-mode');
   const btnReplay = document.getElementById('btn-replay');
@@ -153,6 +154,10 @@
   let currentCellSize = 36;
   let firstClickIdx = -1;
   let usedHintInGame = false;
+  let usedUndoInGame = false;
+  let lossRecordedForRun = false;
+  let undoStack = [];
+  const MAX_UNDO_STEPS = 30;
   let chordPrimed = false;
 
   // Touch long-press & double-tap state
@@ -315,7 +320,7 @@
     entry.played++;
     if (won) {
       entry.won++;
-      if (!usedHintInGame) {
+      if (!usedHintInGame && !usedUndoInGame) {
         if (entry.best === null || elapsedSec < entry.best) {
           entry.best = elapsedSec;
         }
@@ -323,9 +328,22 @@
           entry.best3bvs = Math.round(bbbvPerSec * 100) / 100;
         }
       }
+    } else {
+      lossRecordedForRun = true;
     }
     stats[currentDiff] = entry;
     saveStats(stats);
+  }
+
+  function rollbackRecordedLoss() {
+    if (!lossRecordedForRun || !PRESETS[currentDiff]) return;
+    lossRecordedForRun = false;
+    const stats = loadStats();
+    const entry = stats[currentDiff];
+    if (entry && entry.played > 0) {
+      entry.played--;
+      saveStats(stats);
+    }
   }
 
   function renderStatsModal() {
@@ -409,7 +427,12 @@
     hintText.textContent = msg;
     hintBanner.className = 'hint-banner' + (type !== 'info' ? ' ' + type : '');
     pendingHintAction = action;
-    btnApplyHint.classList.toggle('hidden', !action);
+    if (action) {
+      btnApplyHint.textContent = action.type === 'undo' ? '↩️ 撤回一步' : '执行此步';
+      btnApplyHint.classList.remove('hidden');
+    } else {
+      btnApplyHint.classList.add('hidden');
+    }
   }
 
   function hideBanner() {
@@ -556,6 +579,9 @@
     firstClickIdx = -1;
     lastGenInfo = null;
     usedHintInGame = false;
+    usedUndoInGame = false;
+    lossRecordedForRun = false;
+    undoStack = [];
     lastRevTapIdx = -1;
     lastRevTapTime = 0;
     lastRevTapWasBlank = false;
@@ -563,6 +589,7 @@
       toggleFlagMode(false);
     }
     btnReplay.disabled = true;
+    updateUndoButton();
 
     bbbvBadgeEl.classList.add('hidden');
     if (customFixedSeed) {
@@ -594,6 +621,9 @@
     clickCount = 1;
     elapsedSec = 0;
     usedHintInGame = false;
+    usedUndoInGame = false;
+    lossRecordedForRun = false;
+    undoStack = [];
     faceEmoji.textContent = '🙂';
     hideBanner();
     clearHints();
@@ -603,9 +633,87 @@
       cellEls[i].className = 'cell closed';
       cellEls[i].textContent = '';
     }
-    revealCell(firstClickIdx, false);
+    revealCell(firstClickIdx, false, false);
     startTimer();
     updateHUD();
+    updateUndoButton();
+  }
+
+  // --- Undo Snapshot & Revival ---
+  function updateUndoButton() {
+    if (!btnUndo) return;
+    const canUndo = undoStack.length > 0 && (status === 'playing' || status === 'lost');
+    btnUndo.disabled = !canUndo;
+    btnUndo.classList.toggle('rescue-pulse', canUndo && status === 'lost');
+  }
+
+  function pushUndoSnapshot() {
+    if (undoStack.length >= MAX_UNDO_STEPS) {
+      undoStack.shift();
+    }
+    undoStack.push({
+      state: new Uint8Array(state),
+      revealedCount,
+      flaggedCount,
+      clickCount
+    });
+    updateUndoButton();
+  }
+
+  function showCustomToast(text, styleClass = 'flag-off') {
+    if (!modeToastEl) return;
+    if (modeToastTimer) clearTimeout(modeToastTimer);
+    modeToastEl.textContent = text;
+    modeToastEl.className = 'mode-toast ' + styleClass;
+    modeToastTimer = setTimeout(() => {
+      modeToastEl.classList.add('hidden');
+    }, 950);
+  }
+
+  function undoLastStep() {
+    if (undoStack.length === 0 || (status !== 'playing' && status !== 'lost')) return;
+
+    const wasLost = (status === 'lost');
+    const snap = undoStack.pop();
+
+    state = snap.state;
+    revealedCount = snap.revealedCount;
+    flaggedCount = snap.flaggedCount;
+    clickCount = snap.clickCount;
+    status = 'playing';
+    usedUndoInGame = true;
+
+    for (let i = 0; i < state.length; i++) {
+      const el = cellEls[i];
+      const s = state[i];
+      if (s === 0) {
+        el.className = 'cell closed';
+        el.textContent = '';
+      } else if (s === 2) {
+        el.className = 'cell closed flagged';
+        el.textContent = '🚩';
+      } else if (s === 1) {
+        const val = nums[i];
+        el.className = 'cell revealed' + (val > 0 ? ` has-number n${val}` : '');
+        el.textContent = val > 0 ? String(val) : '';
+      }
+    }
+
+    clearHints();
+    clearNumberFocus();
+    faceEmoji.textContent = '🙂';
+
+    if (wasLost) {
+      rollbackRecordedLoss();
+      hideBanner();
+      resumeTimer();
+    }
+
+    updateHUD();
+    updateUndoButton();
+    showCustomToast(wasLost ? '↩️ 已撤回踩雷，继续对局' : '↩️ 已撤回上一步');
+    if (FX) FX.playUnflag();
+    if (navigator.vibrate) navigator.vibrate(18);
   }
 
   function buildBoardDOM() {
@@ -668,16 +776,22 @@
         verifyStatusEl.className = 'verify-status warn';
       }
 
-      revealCell(idx, true);
+      revealCell(idx, true, false);
       startTimer();
       updateHUD();
+      updateUndoButton();
     }, showOverlay ? 20 : 0);
   }
 
   // --- Core Gameplay Actions ---
-  function revealCell(idx, playAudio = true) {
+  function revealCell(idx, playAudio = true, recordUndo = false) {
     if (status !== 'playing') return;
     if (state[idx] !== 0) return;
+
+    if (recordUndo) {
+      pushUndoSnapshot();
+      clickCount++;
+    }
 
     clearHints();
 
@@ -717,9 +831,14 @@
     }
   }
 
-  function toggleFlag(idx) {
+  function toggleFlag(idx, recordUndo = false) {
     if (status !== 'playing') return;
     if (state[idx] === 1) return;
+
+    if (recordUndo) {
+      pushUndoSnapshot();
+      clickCount++;
+    }
 
     clearHints();
     const el = cellEls[idx];
@@ -757,12 +876,13 @@
 
     if (adjFlags !== val || closedNb.length === 0) return false;
 
+    pushUndoSnapshot();
     clearNumberFocus();
     clickCount++;
     const beforeRev = revealedCount;
     for (let j = 0; j < closedNb.length; j++) {
       if (status !== 'playing') break;
-      revealCell(closedNb[j], false);
+      revealCell(closedNb[j], false, false);
     }
     if (status === 'playing' && FX) {
       const delta = revealedCount - beforeRev;
@@ -780,6 +900,7 @@
       faceEmoji.textContent = '😎';
       clearHints();
       clearNumberFocus();
+      updateUndoButton();
 
       for (let i = 0; i < mines.length; i++) {
         if (mines[i] && state[i] !== 2) {
@@ -802,7 +923,10 @@
         FX.launchConfetti();
       }
 
-      const hintNote = usedHintInGame ? '（使用过提示）' : '（纯独立推理）';
+      const assistList = [];
+      if (usedHintInGame) assistList.push('提示');
+      if (usedUndoInGame) assistList.push('撤回');
+      const hintNote = assistList.length > 0 ? `（使用过${assistList.join('/')}）` : '（纯独立推理）';
       showBanner(
         `🎉 恭喜通关！用时 ${preciseSec.toFixed(1)}s · 3BV ${bbbv} · 速度 ${bbbvPerSec.toFixed(2)} 3BV/s · 效率 ${efficiency}% ${hintNote}`,
         'win'
@@ -814,7 +938,7 @@
 
   function triggerLoss(explodedIdx) {
     status = 'lost';
-    stopTimer();
+    pauseTimer();
     faceEmoji.textContent = '😵';
     clearHints();
     clearNumberFocus();
@@ -835,7 +959,12 @@
 
     if (FX) FX.playLose();
     recordGameResult(false, 0);
-    showBanner('💥 踩到雷了！本局棋盘支持 100% 逻辑推理，可点击「重玩本局」或笑脸重开。', 'lose');
+    updateUndoButton();
+    showBanner(
+      '💥 不小心踩到雷了！点击右侧「撤回一步」可立即回到踩雷前继续推理。',
+      'lose',
+      undoStack.length > 0 ? { type: 'undo' } : null
+    );
   }
 
   // --- Logical Hint with Visual Clue Attribution ---
@@ -916,19 +1045,21 @@
   }
 
   function applyPendingHint() {
-    if (!pendingHintAction || status !== 'playing') return;
+    if (!pendingHintAction) return;
+    if (pendingHintAction.type === 'undo') {
+      undoLastStep();
+      return;
+    }
+    if (status !== 'playing') return;
     const { type, idx } = pendingHintAction;
     clearHints();
     hideBanner();
     if (type === 'safe') {
-      clickCount++;
-      revealCell(idx, true);
+      revealCell(idx, true, true);
     } else if (type === 'mine' && state[idx] === 0) {
-      clickCount++;
-      toggleFlag(idx);
+      toggleFlag(idx, true);
     } else if (type === 'unflag' && state[idx] === 2) {
-      clickCount++;
-      toggleFlag(idx);
+      toggleFlag(idx, true);
     }
   }
 
@@ -974,8 +1105,7 @@
       previewChord(idx);
     } else if (e.button === 2) {
       if (status === 'playing') {
-        clickCount++;
-        toggleFlag(idx);
+        toggleFlag(idx, true);
       }
     }
   });
@@ -1041,11 +1171,9 @@
         lastRevTapTime = 0;
         lastRevTapWasBlank = false;
         if (flagMode) {
-          clickCount++;
-          toggleFlag(idx);
+          toggleFlag(idx, true);
         } else {
-          clickCount++;
-          revealCell(idx, true);
+          revealCell(idx, true, true);
         }
       }
     } else if (e.button === 1) {
@@ -1065,8 +1193,7 @@
     touchTimer = setTimeout(() => {
       touchHandledLongPress = true;
       if (state[idx] !== 1) {
-        clickCount++;
-        toggleFlag(idx);
+        toggleFlag(idx, true);
         if (navigator.vibrate) navigator.vibrate(25);
       }
     }, 380);
@@ -1117,7 +1244,10 @@
       return;
     }
 
-    if (e.key === 'r' || e.key === 'R') {
+    if (e.key === 'z' || e.key === 'Z') {
+      e.preventDefault();
+      undoLastStep();
+    } else if (e.key === 'r' || e.key === 'R') {
       e.preventDefault();
       initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
     } else if (e.key === 'h' || e.key === 'H') {
@@ -1131,8 +1261,7 @@
       if (state[hoveredIdx] === 1) {
         chordCell(hoveredIdx);
       } else {
-        clickCount++;
-        toggleFlag(hoveredIdx);
+        toggleFlag(hoveredIdx, true);
       }
     }
   });
@@ -1233,6 +1362,7 @@
     initGame(currentDiff, currentDiff === 'custom' ? { rows, cols, mines: totalMines } : null);
   });
 
+  if (btnUndo) btnUndo.addEventListener('click', undoLastStep);
   btnHint.addEventListener('click', requestHint);
   btnApplyHint.addEventListener('click', applyPendingHint);
   btnFlagMode.addEventListener('click', () => toggleFlagMode(true));
