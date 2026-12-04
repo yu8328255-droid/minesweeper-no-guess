@@ -260,8 +260,11 @@
         <button id="btn-hint" class="tool-btn" title="获取下一步逻辑提示并高亮推理依据 (快捷键 H)">
           💡 逻辑提示
         </button>
-        <button id="btn-flag-mode" class="tool-btn" title="切换左键插旗模式 (快捷键 F)" aria-pressed="false">
-          🚩 插旗模式: 关
+        <button id="btn-flag-mode" class="tool-btn" title="切换左键插旗模式 (双击空白/数字或按 F)" aria-pressed="false">
+          🚩 插旗: 关
+        </button>
+        <button id="btn-question-mode" class="tool-btn" title="切换问号标记模式 (向下划动或按 Q)" aria-pressed="false">
+          ❓ 问号: 关
         </button>
         <button id="btn-replay" class="tool-btn" title="重玩当前棋盘" disabled>
           🔄 重玩本局
@@ -342,7 +345,7 @@
           ✓ 无猜模式已就绪 · 点击任意格子安全开局
         </span>
         <span class="shortcuts-tip">
-          双击空白/数字切换插旗 · <code>Z</code> 撤回一步 · <code>Space</code> 快插/快开 · <code>H</code> 提示
+          双击切换插旗 · 下划切换问号 · <code>Z</code> 撤回一步 · <code>Q</code> 问号 · <code>H</code> 提示
         </span>
       </div>
     </main>

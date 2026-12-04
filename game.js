@@ -58,6 +58,7 @@
   };
 
   // DOM Elements
+  const boardScrollEl = document.querySelector('.board-scroll');
   const boardWrapperEl = document.getElementById('board-wrapper');
   const boardEl = document.getElementById('board');
   const modeToastEl = document.getElementById('mode-toast');
@@ -89,6 +90,7 @@
   const btnUndo = document.getElementById('btn-undo');
   const btnHint = document.getElementById('btn-hint');
   const btnFlagMode = document.getElementById('btn-flag-mode');
+  const btnQuestionMode = document.getElementById('btn-question-mode');
   const btnReplay = document.getElementById('btn-replay');
   const btnZoomOut = document.getElementById('btn-zoom-out');
   const btnZoomIn = document.getElementById('btn-zoom-in');
@@ -141,6 +143,7 @@
   let revealedCount = 0;
   let flaggedCount = 0;
   let clickCount = 0;
+  let actionMode = 'dig';  // 'dig' | 'flag' | 'question'
   let flagMode = false;
   let hoveredIdx = -1;
   let pressedCells = [];
@@ -160,8 +163,10 @@
   const MAX_UNDO_STEPS = 30;
   let chordPrimed = false;
 
-  // Touch long-press & double-tap state
+  // Touch long-press, double-tap & downward-swipe state
   const DOUBLE_TAP_MS = 340;
+  const SWIPE_DOWN_MIN_DY = 38;
+  const SWIPE_MAX_MS = 520;
   let touchTimer = null;
   let touchHandledLongPress = false;
   let lastRevTapIdx = -1;
@@ -169,6 +174,18 @@
   let lastRevTapWasBlank = false;
   let lastOutsideBlankTapTime = 0;
   let modeToastTimer = null;
+  let suppressMouseUntil = 0;
+
+  let swipeTouchActive = false;
+  let swipeStartX = 0;
+  let swipeStartY = 0;
+  let swipeStartTime = 0;
+  let swipeStartScroll = 0;
+
+  let mouseDragActive = false;
+  let mouseDragStartX = 0;
+  let mouseDragStartY = 0;
+  let mouseDragStartTime = 0;
 
   let timerId = null;
   let startTimeMs = 0;
@@ -477,7 +494,7 @@
     const nb = neighbors[idx];
     const unknowns = [];
     for (let j = 0; j < nb.length; j++) {
-      if (state[nb[j]] === 0) unknowns.push(nb[j]);
+      if (state[nb[j]] === 0 || state[nb[j]] === 3) unknowns.push(nb[j]);
     }
     if (unknowns.length === 0) return;
 
@@ -585,8 +602,8 @@
     lastRevTapIdx = -1;
     lastRevTapTime = 0;
     lastRevTapWasBlank = false;
-    if (flagMode) {
-      toggleFlagMode(false);
+    if (actionMode !== 'dig') {
+      setActionMode('dig', false);
     }
     btnReplay.disabled = true;
     updateUndoButton();
@@ -692,6 +709,9 @@
       } else if (s === 2) {
         el.className = 'cell closed flagged';
         el.textContent = '🚩';
+      } else if (s === 3) {
+        el.className = 'cell closed question';
+        el.textContent = '❓';
       } else if (s === 1) {
         const val = nums[i];
         el.className = 'cell revealed' + (val > 0 ? ` has-number n${val}` : '');
@@ -786,7 +806,7 @@
   // --- Core Gameplay Actions ---
   function revealCell(idx, playAudio = true, recordUndo = false) {
     if (status !== 'playing') return;
-    if (state[idx] !== 0) return;
+    if (state[idx] !== 0 && state[idx] !== 3) return;
 
     if (recordUndo) {
       pushUndoSnapshot();
@@ -804,7 +824,7 @@
     const queue = [idx];
     while (queue.length > 0) {
       const cur = queue.pop();
-      if (state[cur] !== 0) continue;
+      if (state[cur] !== 0 && state[cur] !== 3) continue;
       state[cur] = 1;
       revealedCount++;
       openedThisMove++;
@@ -817,7 +837,7 @@
       if (val === 0) {
         const nb = neighbors[cur];
         for (let j = 0; j < nb.length; j++) {
-          if (state[nb[j]] === 0) queue.push(nb[j]);
+          if (state[nb[j]] === 0 || state[nb[j]] === 3) queue.push(nb[j]);
         }
       }
     }
@@ -842,16 +862,71 @@
 
     clearHints();
     const el = cellEls[idx];
+    if (state[idx] === 2) {
+      state[idx] = 0;
+      flaggedCount--;
+      el.className = 'cell closed';
+      el.textContent = '';
+      if (FX) FX.playUnflag();
+    } else {
+      state[idx] = 2;
+      flaggedCount++;
+      el.className = 'cell closed flagged';
+      el.textContent = '🚩';
+      if (FX) FX.playFlag();
+    }
+    updateHUD();
+    refreshNumberFocus();
+  }
+
+  function toggleQuestion(idx, recordUndo = false) {
+    if (status !== 'playing') return;
+    if (state[idx] === 1) return;
+
+    if (recordUndo) {
+      pushUndoSnapshot();
+      clickCount++;
+    }
+
+    clearHints();
+    const el = cellEls[idx];
+    if (state[idx] === 3) {
+      state[idx] = 0;
+      el.className = 'cell closed';
+      el.textContent = '';
+      if (FX) FX.playUnflag();
+    } else {
+      if (state[idx] === 2) flaggedCount--;
+      state[idx] = 3;
+      el.className = 'cell closed question';
+      el.textContent = '❓';
+      if (FX) FX.playFlag();
+    }
+    updateHUD();
+    refreshNumberFocus();
+  }
+
+  function cycleRightClickMark(idx) {
+    if (status !== 'playing' || state[idx] === 1) return;
+    pushUndoSnapshot();
+    clickCount++;
+    clearHints();
+    const el = cellEls[idx];
     if (state[idx] === 0) {
       state[idx] = 2;
       flaggedCount++;
-      el.classList.add('flagged');
+      el.className = 'cell closed flagged';
       el.textContent = '🚩';
       if (FX) FX.playFlag();
     } else if (state[idx] === 2) {
-      state[idx] = 0;
       flaggedCount--;
-      el.classList.remove('flagged');
+      state[idx] = 3;
+      el.className = 'cell closed question';
+      el.textContent = '❓';
+      if (FX) FX.playFlag();
+    } else if (state[idx] === 3) {
+      state[idx] = 0;
+      el.className = 'cell closed';
       el.textContent = '';
       if (FX) FX.playUnflag();
     }
@@ -871,7 +946,7 @@
     for (let j = 0; j < nb.length; j++) {
       const ni = nb[j];
       if (state[ni] === 2) adjFlags++;
-      else if (state[ni] === 0) closedNb.push(ni);
+      else if (state[ni] === 0 || state[ni] === 3) closedNb.push(ni);
     }
 
     if (adjFlags !== val || closedNb.length === 0) return false;
@@ -906,7 +981,7 @@
         if (mines[i] && state[i] !== 2) {
           state[i] = 2;
           flaggedCount++;
-          cellEls[i].classList.add('flagged');
+          cellEls[i].className = 'cell closed flagged';
           cellEls[i].textContent = '🚩';
         }
       }
@@ -997,11 +1072,13 @@
     }
 
     const visibleNums = new Int8Array(rows * cols).fill(-1);
+    const solverState = new Uint8Array(state.length);
     for (let i = 0; i < state.length; i++) {
       if (state[i] === 1) visibleNums[i] = nums[i];
+      solverState[i] = state[i] === 3 ? 0 : state[i];
     }
 
-    const ded = Solver.findDeduction(rows, cols, totalMines, visibleNums, state, neighbors, 24);
+    const ded = Solver.findDeduction(rows, cols, totalMines, visibleNums, solverState, neighbors, 24);
     if (!ded) {
       showBanner('🤔 当前未找到直接提示，请检查是否有遗漏的数字约束。', 'warn');
       return;
@@ -1056,7 +1133,7 @@
     hideBanner();
     if (type === 'safe') {
       revealCell(idx, true, true);
-    } else if (type === 'mine' && state[idx] === 0) {
+    } else if (type === 'mine' && (state[idx] === 0 || state[idx] === 3)) {
       toggleFlag(idx, true);
     } else if (type === 'unflag' && state[idx] === 2) {
       toggleFlag(idx, true);
@@ -1070,7 +1147,7 @@
     faceEmoji.textContent = '😮';
     const nb = neighbors[idx];
     for (let j = 0; j < nb.length; j++) {
-      if (state[nb[j]] === 0) {
+      if (state[nb[j]] === 0 || state[nb[j]] === 3) {
         cellEls[nb[j]].classList.add('pressed');
         pressedCells.push(nb[j]);
       }
@@ -1078,6 +1155,7 @@
   }
 
   boardEl.addEventListener('mousedown', (e) => {
+    if (performance.now() < suppressMouseUntil) return;
     const cell = e.target.closest('.cell');
     if (!cell) return;
     if (status !== 'idle' && status !== 'playing') return;
@@ -1093,7 +1171,7 @@
     }
 
     if (e.button === 0) {
-      if (state[idx] === 0 && !flagMode) {
+      if (state[idx] === 0 && actionMode === 'dig') {
         faceEmoji.textContent = '😮';
         cell.classList.add('pressed');
         pressedCells.push(idx);
@@ -1105,7 +1183,7 @@
       previewChord(idx);
     } else if (e.button === 2) {
       if (status === 'playing') {
-        toggleFlag(idx, true);
+        cycleRightClickMark(idx);
       }
     }
   });
@@ -1115,8 +1193,9 @@
   });
 
   boardEl.addEventListener('mouseup', (e) => {
-    const cell = e.target.closest('.cell');
     clearPressed();
+    if (performance.now() < suppressMouseUntil) return;
+    const cell = e.target.closest('.cell');
     if (!cell) return;
     if (status !== 'idle' && status !== 'playing') return;
 
@@ -1170,8 +1249,13 @@
         lastRevTapIdx = -1;
         lastRevTapTime = 0;
         lastRevTapWasBlank = false;
-        if (flagMode) {
+        if (actionMode === 'flag') {
           toggleFlag(idx, true);
+        } else if (actionMode === 'question') {
+          toggleQuestion(idx, true);
+        } else if (state[idx] === 3) {
+          // Semi-protected: first tap in Dig Mode removes '?' back to normal closed cell
+          toggleQuestion(idx, true);
         } else {
           revealCell(idx, true, true);
         }
@@ -1188,6 +1272,7 @@
   boardEl.addEventListener('touchstart', (e) => {
     const cell = e.target.closest('.cell');
     if (!cell || status !== 'playing') return;
+    if (e.touches && e.touches.length > 1) return;
     const idx = Number(cell.dataset.idx);
     touchHandledLongPress = false;
     touchTimer = setTimeout(() => {
@@ -1210,6 +1295,91 @@
       touchHandledLongPress = false;
     }
   });
+
+  // Downward swipe gesture on Game Screen (Touch + Desktop Mouse Drag) -> Toggle Question Mode
+  if (gameScreenEl) {
+    gameScreenEl.addEventListener('touchstart', (e) => {
+      if (status !== 'playing' && status !== 'idle') return;
+      if (e.touches.length !== 1) {
+        swipeTouchActive = false;
+        return;
+      }
+      if (e.target.closest('input, .theme-menu, .modal')) {
+        swipeTouchActive = false;
+        return;
+      }
+      const t = e.touches[0];
+      swipeTouchActive = true;
+      swipeStartX = t.clientX;
+      swipeStartY = t.clientY;
+      swipeStartTime = performance.now();
+      swipeStartScroll = (boardScrollEl ? boardScrollEl.scrollTop : 0) + window.scrollY;
+    }, { passive: true });
+
+    gameScreenEl.addEventListener('touchmove', (e) => {
+      if (!swipeTouchActive || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - swipeStartX;
+      const dy = t.clientY - swipeStartY;
+      if (Math.hypot(dx, dy) > 12 && touchTimer) {
+        clearTimeout(touchTimer);
+        touchTimer = null;
+      }
+    }, { passive: true });
+
+    gameScreenEl.addEventListener('touchend', (e) => {
+      if (!swipeTouchActive) return;
+      swipeTouchActive = false;
+      if (!e.changedTouches || e.changedTouches.length === 0) return;
+
+      const t = e.changedTouches[0];
+      const dx = t.clientX - swipeStartX;
+      const dy = t.clientY - swipeStartY;
+      const dt = performance.now() - swipeStartTime;
+      const endScroll = (boardScrollEl ? boardScrollEl.scrollTop : 0) + window.scrollY;
+
+      if (
+        dy >= SWIPE_DOWN_MIN_DY &&
+        Math.abs(dy) > Math.abs(dx) * 1.4 &&
+        dt <= SWIPE_MAX_MS &&
+        Math.abs(endScroll - swipeStartScroll) < 16
+      ) {
+        suppressMouseUntil = performance.now() + 450;
+        clearPressed();
+        if (e.cancelable) e.preventDefault();
+        toggleQuestionMode(true);
+      }
+    });
+
+    // Desktop mouse downward drag support
+    gameScreenEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (status !== 'playing' && status !== 'idle') return;
+      if (e.target.closest('input, .theme-menu, .modal')) return;
+      mouseDragActive = true;
+      mouseDragStartX = e.clientX;
+      mouseDragStartY = e.clientY;
+      mouseDragStartTime = performance.now();
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!mouseDragActive) return;
+      mouseDragActive = false;
+      if (e.button !== 0) return;
+      const dx = e.clientX - mouseDragStartX;
+      const dy = e.clientY - mouseDragStartY;
+      const dt = performance.now() - mouseDragStartTime;
+      if (
+        dy >= SWIPE_DOWN_MIN_DY &&
+        Math.abs(dy) > Math.abs(dx) * 1.4 &&
+        dt <= SWIPE_MAX_MS
+      ) {
+        suppressMouseUntil = performance.now() + 250;
+        clearPressed();
+        toggleQuestionMode(true);
+      }
+    }, true);
+  }
 
   boardEl.addEventListener('mousemove', (e) => {
     const cell = e.target.closest('.cell');
@@ -1255,7 +1425,10 @@
       requestHint();
     } else if (e.key === 'f' || e.key === 'F') {
       e.preventDefault();
-      toggleFlagMode();
+      toggleFlagMode(true);
+    } else if (e.key === 'q' || e.key === 'Q') {
+      e.preventDefault();
+      toggleQuestionMode(true);
     } else if (e.code === 'Space' && hoveredIdx >= 0 && status === 'playing') {
       e.preventDefault();
       if (state[hoveredIdx] === 1) {
@@ -1267,37 +1440,53 @@
   });
 
   // --- Controls Wiring ---
-  function showModeToast(isOn) {
-    if (!modeToastEl) return;
-    if (modeToastTimer) clearTimeout(modeToastTimer);
-    modeToastEl.textContent = isOn ? '🚩 插旗模式：已开启' : '⛏️ 翻开模式：已开启';
-    modeToastEl.className = 'mode-toast ' + (isOn ? 'flag-on' : 'flag-off');
-    modeToastTimer = setTimeout(() => {
-      modeToastEl.classList.add('hidden');
-    }, 950);
-  }
+  function setActionMode(nextMode, showFeedback = true) {
+    const valid = ['dig', 'flag', 'question'].includes(nextMode) ? nextMode : 'dig';
+    actionMode = valid;
+    flagMode = (valid === 'flag');
 
-  function toggleFlagMode(showFeedback = true) {
-    flagMode = !flagMode;
-    btnFlagMode.textContent = flagMode ? '🚩 插旗模式: 开' : '🚩 插旗模式: 关';
-    btnFlagMode.setAttribute('aria-pressed', String(flagMode));
-    btnFlagMode.classList.toggle('active-mode', flagMode);
-    if (boardWrapperEl) {
-      boardWrapperEl.classList.toggle('flag-mode-on', flagMode);
+    if (btnFlagMode) {
+      btnFlagMode.textContent = valid === 'flag' ? '🚩 插旗: 开' : '🚩 插旗: 关';
+      btnFlagMode.setAttribute('aria-pressed', String(valid === 'flag'));
+      btnFlagMode.classList.toggle('active-mode', valid === 'flag');
     }
+    if (btnQuestionMode) {
+      btnQuestionMode.textContent = valid === 'question' ? '❓ 问号: 开' : '❓ 问号: 关';
+      btnQuestionMode.setAttribute('aria-pressed', String(valid === 'question'));
+      btnQuestionMode.classList.toggle('active-question', valid === 'question');
+    }
+    if (boardWrapperEl) {
+      boardWrapperEl.classList.toggle('flag-mode-on', valid === 'flag');
+      boardWrapperEl.classList.toggle('question-mode-on', valid === 'question');
+    }
+
     if (showFeedback) {
-      showModeToast(flagMode);
-      if (FX) {
-        if (flagMode) FX.playFlag();
-        else FX.playUnflag();
+      if (valid === 'flag') {
+        showCustomToast('🚩 插旗模式：已开启', 'flag-on');
+        if (FX) FX.playFlag();
+      } else if (valid === 'question') {
+        showCustomToast('❓ 问号模式：已开启', 'question-on');
+        if (FX) FX.playHint();
+      } else {
+        showCustomToast('⛏️ 翻开模式：已开启', 'flag-off');
+        if (FX) FX.playUnflag();
       }
       if (navigator.vibrate) navigator.vibrate(20);
     }
   }
 
+  function toggleFlagMode(showFeedback = true) {
+    setActionMode(actionMode === 'flag' ? 'dig' : 'flag', showFeedback);
+  }
+
+  function toggleQuestionMode(showFeedback = true) {
+    setActionMode(actionMode === 'question' ? 'dig' : 'question', showFeedback);
+  }
+
   // Double-tap / double-click on empty area outside controls & cells to toggle Flag Mode
   if (gameScreenEl) {
     gameScreenEl.addEventListener('click', (e) => {
+      if (performance.now() < suppressMouseUntil) return;
       if (status !== 'playing' && status !== 'idle') return;
       if (e.target.closest('button, input, label, a, .cell, .theme-menu, .modal, .hint-banner, .zoom-group')) {
         return;
@@ -1366,6 +1555,7 @@
   btnHint.addEventListener('click', requestHint);
   btnApplyHint.addEventListener('click', applyPendingHint);
   btnFlagMode.addEventListener('click', () => toggleFlagMode(true));
+  if (btnQuestionMode) btnQuestionMode.addEventListener('click', () => toggleQuestionMode(true));
   btnReplay.addEventListener('click', replayCurrentBoard);
   if (btnZoomIn) btnZoomIn.addEventListener('click', () => adjustZoom(4));
   if (btnZoomOut) btnZoomOut.addEventListener('click', () => adjustZoom(-4));
